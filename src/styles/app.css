@@ -730,6 +730,7 @@ kbd {
 
 .column-note {
   margin-left: auto;
+  text-align: right;
   color: var(--muted);
   font-size: 13px;
 }

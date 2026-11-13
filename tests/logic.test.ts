@@ -26,7 +26,7 @@ import {
   isOverdue,
   matchesQuery,
 } from '../src/logic/filter';
-import { DEFAULT_SORT, DIR_LABEL, normalizeSort, priorityRank, sortTasks } from '../src/logic/sort';
+import { DEFAULT_SORT, DIR_LABEL, normalizeSort, priorityRank, sortByCompletion, sortTasks } from '../src/logic/sort';
 import { DONE_WINDOW_DAYS, isRecentlyDone, visibleDone } from '../src/logic/doneWindow';
 import { renderMarkdown } from '../src/logic/markdown';
 import { day, makeTask, NOW, walk } from './helpers';
@@ -231,6 +231,17 @@ describe('sort', () => {
     ).toEqual(['epsilon', 'delta', 'zeta', 'Alpha', 'gamma', 'beta']);
     // No rules still gives a stable order (due date, then title).
     expect(sortTasks(list, []).map((t) => t.title)).toEqual(['Alpha', 'delta', 'epsilon', 'zeta', 'beta', 'gamma']);
+  });
+
+  it('orders done tasks by completion, newest first, keeping ties in incoming order', () => {
+    const early = walk(makeTask({ title: 'early', dueDate: day(-1) }), [['done', -5]]);
+    const late = walk(makeTask({ title: 'late', dueDate: day(9) }), [['done', -1]]);
+    const tieA = walk(makeTask({ title: 'tieA' }), [['done', -3]]);
+    const tieB = walk(makeTask({ title: 'tieB' }), [['done', -3]]);
+    const never = { ...makeTask({ title: 'never' }), status: 'done' as const };
+    const input = [never, early, tieB, late, tieA];
+    expect(sortByCompletion(input).map((t) => t.title)).toEqual(['late', 'tieB', 'tieA', 'early', 'never']);
+    expect(input[0]).toBe(never);
   });
 
   it('reads stored sort preferences, including the old single-rule form', () => {

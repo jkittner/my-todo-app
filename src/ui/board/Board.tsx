@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Status, Task } from '../../model/task';
 import { EMPTY_FILTERS, filterTasks, hasActiveFilters, type Filters } from '../../logic/filter';
-import { sortTasks } from '../../logic/sort';
+import { sortByCompletion, sortTasks } from '../../logic/sort';
 import { DONE_WINDOW_DAYS, visibleDone } from '../../logic/doneWindow';
 import { summarize } from '../../logic/stats';
 import type { Prefs } from '../../store/storage';
@@ -40,7 +40,7 @@ export function Board({ tasks, tags, categories, prefs, now, savedId, onOpen, on
     const sorted = sortTasks(filterTasks(tasks, filters, now), prefs.sort);
     const by: Record<Status, Task[]> = { todo: [], doing: [], done: [] };
     for (const t of sorted) by[t.status].push(t);
-    return { todo: by.todo, doing: by.doing, done: visibleDone(by.done, doneMode, now) };
+    return { todo: by.todo, doing: by.doing, done: visibleDone(sortByCompletion(by.done), doneMode, now) };
   }, [tasks, filters, now, prefs.sort, doneMode]);
   const summary = useMemo(() => summarize(tasks, now), [tasks, now]);
   const { done } = columns;
@@ -104,7 +104,7 @@ export function Board({ tasks, tags, categories, prefs, now, savedId, onOpen, on
             status="done"
             tasks={done.shown}
             now={now}
-            note={allDone ? 'All time' : `Last ${DONE_WINDOW_DAYS} days`}
+            note={`${allDone ? 'All time' : `Last ${DONE_WINDOW_DAYS} days`}, recently completed first`}
             savedId={savedId}
             onOpen={onOpen}
             onMove={onMove}

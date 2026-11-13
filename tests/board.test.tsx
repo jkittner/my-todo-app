@@ -412,10 +412,11 @@ describe('Board', () => {
   it('shows done tasks from the last 30 days and loads the rest on request', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    expect(within(column('Done')).getByText('Last 30 days')).toBeInTheDocument();
+    expect(within(column('Done')).getByText('Last 30 days, recently completed first')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Load all done tasks (1 older)' }));
-    expect(titles('Done')).toEqual(['Migrate notes', 'Retro slides']);
-    expect(within(column('Done')).getByText('All time')).toBeInTheDocument();
+    // Most recently finished first, regardless of due date.
+    expect(titles('Done')).toEqual(['Retro slides', 'Migrate notes']);
+    expect(within(column('Done')).getByText('All time, recently completed first')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show last 30 days only' }));
     expect(titles('Done')).toEqual(['Retro slides']);
   });

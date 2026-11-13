@@ -59,6 +59,16 @@ export function sortTasks(tasks: Task[], sort: Sort): Task[] {
 }
 
 /**
+ * Orders done tasks most recently completed first. Tasks finished at the same moment keep
+ * their incoming order, so the toolbar sort still breaks ties. Tasks without a completion
+ * time go last.
+ */
+export function sortByCompletion(tasks: Task[]): Task[] {
+  const doneAt = (t: Task) => t.completedAt ?? '';
+  return [...tasks].sort((a, b) => doneAt(b).localeCompare(doneAt(a)));
+}
+
+/**
  * Reads a stored sort preference. Accepts the current list form and the older single
  * `{ key, dir }` object, drops invalid or repeated keys, and falls back to due date.
  */
