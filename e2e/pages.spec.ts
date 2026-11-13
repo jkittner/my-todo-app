@@ -157,6 +157,29 @@ test('restores the 1,500-task example backup', async ({ page }) => {
   await expect.poll(async () => (await stored(page)).tasks.length).toBe(1500);
 });
 
+test('month buttons stay under the pointer while the due table changes length', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openApp(page, '#/insights');
+  // Scrolled to the bottom, a shorter month would otherwise shorten the page and pull it down.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const next = page.getByRole('button', { name: 'Next month' });
+  const previous = page.getByRole('button', { name: 'Previous month' });
+  const top = async () => (await next.boundingBox())!.y;
+  const start = await top();
+  const rows = page.getByRole('region', { name: /^Due in / }).getByRole('row');
+  await expect(rows).toHaveCount(8);
+  await next.click();
+  await expect(page.getByRole('heading', { name: 'Due in November 2026' })).toBeVisible();
+  expect(await top()).toBe(start);
+  await next.click();
+  await expect(page.getByText('Nothing is due in December 2026.')).toBeVisible();
+  expect(await top()).toBe(start);
+  await previous.click();
+  await previous.click();
+  await expect(rows).toHaveCount(8);
+  expect(await top()).toBe(start);
+});
+
 test('calendar switches between due dates and completed tasks', async ({ page }) => {
   await openApp(page, '#/calendar');
   await expect(page.getByRole('button', { name: 'Due dates' })).toHaveAttribute('aria-pressed', 'true');

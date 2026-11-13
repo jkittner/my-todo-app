@@ -1,3 +1,4 @@
+import { useRef, useState } from 'preact/hooks';
 import { PRIORITY_LABEL, STATUS_LABEL, STATUSES, type Task } from '../../model/task';
 import { formatDateKey, formatDuration, humanDuration, MINUTE_MS, monthRange } from '../../logic/dates';
 import { isOverdue } from '../../logic/filter';
@@ -61,11 +62,23 @@ export function Insights({ tasks, now }: { tasks: Task[]; now: Date }) {
   const pbs = priorityByStatus(tasks);
   const weekly = weeklyDoneVsOverdue(tasks, now);
   const flow = flowSummary(tasks, now);
-  const month = monthRange(now);
-  const dueThisMonth = tasks
+  const [monthStart, setMonthStart] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
+  // Switching to a month with fewer rows would shorten the page; scrolled to the bottom, the
+  // browser then pulls everything down and the month buttons move away from the pointer. So the
+  // table keeps the tallest height it has had while you step through months: it can grow, but
+  // never shrinks under the buttons.
+  const monthRef = useRef<HTMLElement>(null);
+  const [monthFloor, setMonthFloor] = useState(0);
+  const showMonth = (start: Date) => {
+    setMonthFloor((f) => Math.max(f, (monthRef.current as HTMLElement).offsetHeight));
+    setMonthStart(start);
+  };
+  const shiftMonth = (n: number) => showMonth(new Date(monthStart.getFullYear(), monthStart.getMonth() + n, 1));
+  const month = monthRange(monthStart);
+  const dueInMonth = tasks
     .filter((t) => t.dueDate >= month.from && t.dueDate <= month.to)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
-  const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(now);
+  const monthName = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(monthStart);
 
   const weeklyLegend: Datum[] = [
     { key: 'done', label: 'Completed', value: 0, color: 'var(--c-done)' },
@@ -206,10 +219,34 @@ export function Insights({ tasks, now }: { tasks: Task[]; now: Date }) {
         </ChartCard>
       </div>
 
-      <section class="month-table" aria-labelledby="month-heading">
-        <h2 id="month-heading">Due in {monthName}</h2>
-        {dueThisMonth.length === 0 ? (
-          <p class="empty-note">Nothing is due this month.</p>
+      <section
+        class="month-table"
+        aria-labelledby="month-heading"
+        ref={monthRef}
+        style={monthFloor ? { minHeight: `${monthFloor}px` } : undefined}
+      >
+        <div class="month-table-head">
+          <h2 id="month-heading" aria-live="polite">
+            Due in {monthName}
+          </h2>
+          <div class="calendar-nav">
+            <button type="button" class="button-secondary" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+              Previous
+            </button>
+            <button
+              type="button"
+              class="button-secondary"
+              onClick={() => showMonth(new Date(now.getFullYear(), now.getMonth(), 1))}
+            >
+              Today
+            </button>
+            <button type="button" class="button-secondary" onClick={() => shiftMonth(1)} aria-label="Next month">
+              Next
+            </button>
+          </div>
+        </div>
+        {dueInMonth.length === 0 ? (
+          <p class="empty-note">Nothing is due in {monthName}.</p>
         ) : (
           <div class="table-scroll">
             <table class="data-table">
@@ -222,7 +259,7 @@ export function Insights({ tasks, now }: { tasks: Task[]; now: Date }) {
                 </tr>
               </thead>
               <tbody>
-                {dueThisMonth.map((t) => (
+                {dueInMonth.map((t) => (
                   <tr key={t.id}>
                     <th scope="row">
                       <a href={routeHref('insights', t.id)}>{t.title}</a>

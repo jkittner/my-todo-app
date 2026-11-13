@@ -95,6 +95,42 @@ describe('Insights', () => {
     expect(within(rows[2]).getByText('Medium')).toBeInTheDocument();
   });
 
+  it('steps the due table through months and back to today', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={tasks()} now={NOW} />);
+    const links = (name: string) =>
+      within(screen.getByRole('region', { name }))
+        .queryAllByRole('link')
+        .map((l) => l.textContent);
+    expect(links('Due in October 2026')).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(links('Due in November 2026')).toEqual(['Next month']);
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(screen.getByRole('region', { name: 'Due in September 2026' })).toHaveTextContent(
+      'Nothing is due in September 2026.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    expect(links('Due in October 2026')).toHaveLength(3);
+  });
+
+  it('keeps the due table from shrinking while stepping through months', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={tasks()} now={NOW} />);
+    const section = screen.getByRole('region', { name: 'Due in October 2026' });
+    expect(section.style.minHeight).toBe('');
+    // jsdom has no layout, so stand in for the measured heights.
+    Object.defineProperty(section, 'offsetHeight', { value: 400, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(section.style.minHeight).toBe('400px');
+    Object.defineProperty(section, 'offsetHeight', { value: 250, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(section.style.minHeight).toBe('400px');
+    Object.defineProperty(section, 'offsetHeight', { value: 600, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Today' }));
+    expect(section.style.minHeight).toBe('600px');
+  });
+
   it('shows time to complete in hours or minutes when tasks finish within a day', () => {
     const done = (category: string, hours: number) =>
       walk(makeTask({ categories: [category], created: -5 }), [
@@ -124,7 +160,7 @@ describe('Insights', () => {
     expect(screen.getAllByText('Not enough data yet')).toHaveLength(2);
     expect(screen.getAllByText('No tasks to show yet.')).toHaveLength(3);
     expect(screen.getByText('No completed tasks yet.')).toBeInTheDocument();
-    expect(screen.getByText('Nothing is due this month.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing is due in October 2026.')).toBeInTheDocument();
     expect(screen.getAllByText(/^0 tasks$/)).toHaveLength(2);
   });
 

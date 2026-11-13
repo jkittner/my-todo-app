@@ -1370,9 +1370,18 @@ fieldset.field legend {
 }
 
 .flow h2,
+.month-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
 .month-table h2 {
   font-size: 16px;
-  margin-bottom: 10px;
+  margin: 0;
+  min-width: 190px;
 }
 
 .flow-list {
