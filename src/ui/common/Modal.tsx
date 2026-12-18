@@ -10,7 +10,8 @@ interface Props {
   children: ComponentChildren;
   /** The heading is visually hidden when the content carries its own title field. */
   hideTitle?: boolean;
-  size?: 'wide' | 'narrow';
+  /** `full` covers the whole window. */
+  size?: 'wide' | 'narrow' | 'full';
 }
 
 export function Modal({ title, onClose, children, hideTitle = false, size = 'wide' }: Props) {
@@ -52,7 +53,10 @@ export function Modal({ title, onClose, children, hideTitle = false, size = 'wid
   }, []);
 
   return (
-    <div class="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      class={`modal-backdrop${size === 'full' ? ' is-full' : ''}`}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
       <div
         ref={panel}
         class={`modal modal-${size}`}

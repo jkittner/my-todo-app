@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { SAMPLE_DB, SAMPLE_TASKS } from './fixtures';
+import { NOW, SAMPLE_DB, SAMPLE_TASKS } from './fixtures';
+import { generateDb } from './generate';
 import { column, openApp, stored, STORAGE_KEY } from './helpers';
 
 test('insights shows charts, flow figures, and the month table', async ({ page }) => {
@@ -255,3 +256,36 @@ test('calendar switches between due dates and completed tasks', async ({ page })
   await page.getByRole('link', { name: 'Calendar' }).click();
   await expect(page.getByRole('button', { name: 'Due dates' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+for (const [name, width, height] of [
+  ['desktop', 1280, 800],
+  ['phone', 375, 667],
+] as const)
+  test(`year in review runs from Insights to a saved image (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page, '#/insights', generateDb(600, NOW));
+    await page.getByRole('link', { name: 'Your 2026 in tasks' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Your 2026 in tasks' });
+    await expect(dialog.getByRole('heading', { name: 'Your 2026 so far' })).toBeFocused();
+
+    const save = dialog.getByRole('button', { name: 'Save as image' });
+    const progress = dialog.locator('.story-progress');
+    const total = await progress.locator('span').count();
+    expect(total).toBeGreaterThanOrEqual(9);
+    for (let i = 1; i <= total; i++) {
+      await expect(progress).toHaveAttribute('aria-label', `Card ${i} of ${total}`);
+      const overflow = await dialog.locator('.story-stage').evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `card ${i} is wider than the screen`).toBe(0);
+      if (i < total) await page.keyboard.press('ArrowRight');
+    }
+
+    const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
+    expect(download.suggestedFilename()).toBe('todo-board-2026.png');
+    const png = await readFile((await download.path()) as string);
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1350]);
+
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/#\/insights$/);
+    await expect(page.getByRole('link', { name: 'Your 2026 in tasks' })).toBeFocused();
+  });

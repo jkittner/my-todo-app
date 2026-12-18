@@ -3,6 +3,7 @@ import { formatDuration, humanDuration, MINUTE_MS } from '../../logic/dates';
 import {
   categoryCompletion,
   categoryCounts,
+  finishedTasks,
   flowSummary,
   PRIORITY_KEYS,
   priorityByStatus,
@@ -10,6 +11,8 @@ import {
   statusCounts,
   type PriorityKey,
 } from '../../logic/stats';
+import { wrappedYears } from '../../logic/wrapped';
+import { wrappedHref } from '../common/hooks';
 import { BarList, BoxPlotList, ChartCard, Legend, ShareBar, SimpleTable, StackedRows, type Datum } from './charts';
 import { OverTime } from './OverTime';
 
@@ -48,6 +51,7 @@ export function Insights({ tasks, now }: { tasks: Task[]; now: Date }) {
   const completionRows = completion.map((c) => ({ key: c.label, label: c.label, count: c.count, box: c.box }));
   const pbs = priorityByStatus(tasks);
   const flow = flowSummary(tasks, now);
+  const years = wrappedYears(finishedTasks(tasks));
 
   return (
     <div class="insights">
@@ -56,7 +60,18 @@ export function Insights({ tasks, now }: { tasks: Task[]; now: Date }) {
       <section class="insights-section" aria-labelledby="long-term-heading">
         <h2 id="long-term-heading">Long-term statistics</h2>
         <section class="flow" aria-labelledby="flow-heading">
-          <h3 id="flow-heading">How work moves</h3>
+          <div class="flow-head">
+            <h3 id="flow-heading">How work moves</h3>
+            {years.length > 0 && (
+              <div class="year-links" role="group" aria-label="Your year in tasks">
+                {years.map((year, i) => (
+                  <a key={year} class="button-secondary" href={wrappedHref(year)} aria-label={`Your ${year} in tasks`}>
+                    {i === 0 ? `Your ${year} in tasks` : year}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
           <dl class="flow-list">
             <div>
               <dt>Median wait before starting</dt>

@@ -25,6 +25,14 @@ To try a large board, restore `examples/sample-1500-tasks.json` (1,500 tasks, ab
 - After a browser restart, Chrome may ask once for access again. The header then shows **Resume backup**.
 - It's one-way: the app only ever writes this file and never reads from the folder.
 
+### Your year in tasks
+
+The **Your 2026 in tasks** button on the Insights page (next to "How work moves") sums up a year in full-screen cards: how much you finished, your busiest month, favourite hour, top categories, hall of fame, deadlines and how you compare with the year before. Move with the buttons, the arrow keys or a tap. Cards without enough data are left out.
+
+- A task counts in the year it was finished in, as long as it is still in Done. Deleted tasks can't be counted.
+- While the year is running, last year is only counted up to the same date.
+- **Save as image** on the last card saves a PNG with figures and category names, but no task titles. It is made in the browser and nothing is uploaded.
+
 ### Thunderbird
 
 Choose **Data → Export tasks for Thunderbird (.ics)** to export your tasks as to-dos. Choose **Export calendar (.ics)** to export them as all-day events on their due dates. In Thunderbird, go to **File → Import…**, pick **Import from a file**, and select the `.ics` file.

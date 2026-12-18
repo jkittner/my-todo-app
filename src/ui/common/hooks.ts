@@ -1,23 +1,28 @@
 import { useEffect, useState } from 'preact/hooks';
 
-export type Page = 'board' | 'insights' | 'calendar';
+export type Page = 'board' | 'insights' | 'calendar' | 'wrapped';
 
 export interface Route {
   page: Page;
   taskId: string | null;
+  /** The year in review to show; only used by the `wrapped` page. */
+  year: number | null;
 }
 
-const PAGES: Page[] = ['board', 'insights', 'calendar'];
+const PAGES: Page[] = ['board', 'insights', 'calendar', 'wrapped'];
 
 export function parseHash(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const page = PAGES.includes(path as Page) ? (path as Page) : 'board';
-  return { page, taskId: new URLSearchParams(query).get('task') };
+  const params = new URLSearchParams(query);
+  return { page, taskId: params.get('task'), year: Number(params.get('year')) || null };
 }
 
 export function routeHref(page: Page, taskId?: string | null): string {
   return `#/${page}${taskId ? `?task=${encodeURIComponent(taskId)}` : ''}`;
 }
+
+export const wrappedHref = (year: number) => `#/wrapped?year=${year}`;
 
 export function navigate(page: Page, taskId?: string | null): void {
   location.hash = routeHref(page, taskId);

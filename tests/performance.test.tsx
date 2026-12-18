@@ -36,7 +36,7 @@ import { NOW } from './helpers';
 const FACTOR = Number(process.env.PERF_BUDGET_FACTOR ?? 1);
 
 type Budget = Record<
-  'logic' | 'ics' | 'backup' | 'storage' | 'change' | 'board' | 'search' | 'insights' | 'calendar',
+  'logic' | 'ics' | 'backup' | 'storage' | 'change' | 'board' | 'search' | 'insights' | 'calendar' | 'wrapped',
   number
 >;
 
@@ -54,6 +54,7 @@ const BUDGET_MS: Record<number, Budget> = {
     search: 3000,
     insights: 3000,
     calendar: 2000,
+    wrapped: 2000,
   },
   1000: {
     logic: 2000,
@@ -65,6 +66,7 @@ const BUDGET_MS: Record<number, Budget> = {
     search: 3000,
     insights: 3000,
     calendar: 2000,
+    wrapped: 2000,
   },
   5000: {
     logic: 5000,
@@ -76,6 +78,7 @@ const BUDGET_MS: Record<number, Budget> = {
     search: 3000,
     insights: 4000,
     calendar: 2000,
+    wrapped: 2000,
   },
 };
 
@@ -224,11 +227,15 @@ describe.each([300, 1000, 5000])('with %i tasks', (n) => {
     withinBudget('Insights page', insightsMs, budget.insights);
     expect(screen.getByRole('heading', { name: 'Tasks by status' })).toBeInTheDocument();
 
+    const wrappedMs = await timedAsync(() => go('#/wrapped'));
+    withinBudget('Year in review', wrappedMs, budget.wrapped);
+    expect(screen.getByRole('heading', { name: 'Your 2026 so far' })).toBeInTheDocument();
+
     const calendarMs = await timedAsync(() => go('#/calendar'));
     withinBudget('Calendar page', calendarMs, budget.calendar);
     expect(screen.getByRole('grid', { name: 'October 2026, due dates' })).toBeInTheDocument();
     console.info(
-      `[perf] ${n} tasks (jsdom): board ${boardMs.toFixed(0)} ms, search ${searchMs.toFixed(0)} ms, insights ${insightsMs.toFixed(0)} ms, calendar ${calendarMs.toFixed(0)} ms`,
+      `[perf] ${n} tasks (jsdom): board ${boardMs.toFixed(0)} ms, search ${searchMs.toFixed(0)} ms, insights ${insightsMs.toFixed(0)} ms, year in review ${wrappedMs.toFixed(0)} ms, calendar ${calendarMs.toFixed(0)} ms`,
     );
   }, 30_000);
 });

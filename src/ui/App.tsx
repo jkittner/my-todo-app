@@ -3,7 +3,9 @@ import { STATUS_LABEL, tasksWithLabel, type Status, type TaskDraft } from '../mo
 import { toDateKey } from '../logic/dates';
 import { serializeBackup, type Library } from '../io/backup';
 import { exportCalendarIcs, exportTasksIcs } from '../io/ical';
-import { downloadText } from '../io/download';
+import { downloadBlob, downloadText } from '../io/download';
+import { renderWrappedImage } from '../io/wrappedImage';
+import type { ShareFacts } from '../logic/wrapped';
 import { reducer } from '../store/reducer';
 import { loadDb, saveDb, type Db } from '../store/storage';
 import { navigate, routeHref, useNow, useRoute, type Page } from './common/hooks';
@@ -11,6 +13,7 @@ import { Toast, type ToastMessage } from './common/Toast';
 import { Board } from './board/Board';
 import { TaskModal } from './task/TaskModal';
 import { Insights } from './insights/Insights';
+import { Wrapped } from './wrapped/Wrapped';
 import { CalendarView } from './calendar/CalendarView';
 import { DataMenu } from './data/DataMenu';
 import { FolderBackupDialog, FolderBackupStatus } from './data/FolderBackup';
@@ -82,7 +85,12 @@ export function App({ load = loadDb, save = saveDb, folderDeps }: Props) {
   }, [route.taskId, editing]);
 
   useEffect(() => {
-    const titles: Record<Page, string> = { board: 'Board', insights: 'Insights', calendar: 'Calendar' };
+    const titles: Record<Page, string> = {
+      board: 'Board',
+      insights: 'Insights',
+      calendar: 'Calendar',
+      wrapped: 'Your year',
+    };
     document.title = `${titles[route.page]}, Todo board`;
   }, [route.page]);
 
@@ -151,6 +159,18 @@ export function App({ load = loadDb, save = saveDb, folderDeps }: Props) {
     );
   };
 
+  const saveWrappedImage = async (facts: ShareFacts) => {
+    const image = await renderWrappedImage(facts);
+    if (!image) {
+      notify('This browser could not create the image. Take a screenshot of the card instead.', 'error');
+      return;
+    }
+    downloadBlob(`todo-board-${facts.year}.png`, image);
+    notify('Image saved');
+  };
+  // The year in review covers Insights, which stays in place underneath.
+  const showInsights = route.page === 'insights' || route.page === 'wrapped';
+
   return (
     <>
       <a href="#main" class="skip-link" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
@@ -164,7 +184,10 @@ export function App({ load = loadDb, save = saveDb, folderDeps }: Props) {
           <ul>
             {NAV.map(([page, label]) => (
               <li key={page}>
-                <a href={routeHref(page)} aria-current={route.page === page ? 'page' : undefined}>
+                <a
+                  href={routeHref(page)}
+                  aria-current={(showInsights ? 'insights' : route.page) === page ? 'page' : undefined}
+                >
                   {label}
                 </a>
               </li>
@@ -204,12 +227,22 @@ export function App({ load = loadDb, save = saveDb, folderDeps }: Props) {
             onPrefs={setPrefs}
           />
         )}
-        {route.page === 'insights' && <Insights tasks={db.tasks} now={now} />}
+        {showInsights && <Insights tasks={db.tasks} now={now} />}
         {route.page === 'calendar' && (
           <CalendarView tasks={db.tasks} now={now} onExportCalendar={exportCalendar} onExportTasks={exportTasks} />
         )}
       </main>
 
+      {route.page === 'wrapped' && (
+        <Wrapped
+          key={route.year}
+          tasks={db.tasks}
+          year={route.year}
+          now={now}
+          onSaveImage={saveWrappedImage}
+          onClose={() => navigate('insights')}
+        />
+      )}
       {(adding || editing) && (
         <TaskModal
           key={editing?.id ?? 'new'}

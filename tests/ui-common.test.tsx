@@ -1,18 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { navigate, parseHash, routeHref, useMediaQuery, useNow, useRoute } from '../src/ui/common/hooks';
+import { navigate, parseHash, routeHref, useMediaQuery, useNow, useRoute, wrappedHref } from '../src/ui/common/hooks';
 import { Modal } from '../src/ui/common/Modal';
 import { Toast } from '../src/ui/common/Toast';
 
 describe('routing', () => {
   it('parses and builds hash routes', () => {
-    expect(parseHash('')).toEqual({ page: 'board', taskId: null });
-    expect(parseHash('#/insights')).toEqual({ page: 'insights', taskId: null });
-    expect(parseHash('#/calendar?task=a%20b')).toEqual({ page: 'calendar', taskId: 'a b' });
-    expect(parseHash('#/nowhere')).toEqual({ page: 'board', taskId: null });
+    expect(parseHash('')).toEqual({ page: 'board', taskId: null, year: null });
+    expect(parseHash('#/insights')).toEqual({ page: 'insights', taskId: null, year: null });
+    expect(parseHash('#/calendar?task=a%20b')).toEqual({ page: 'calendar', taskId: 'a b', year: null });
+    expect(parseHash('#/nowhere')).toEqual({ page: 'board', taskId: null, year: null });
     expect(routeHref('board', 'a b')).toBe('#/board?task=a%20b');
     expect(routeHref('insights')).toBe('#/insights');
+    expect(parseHash(wrappedHref(2025))).toEqual({ page: 'wrapped', taskId: null, year: 2025 });
+    expect(parseHash('#/wrapped?year=soon')).toEqual({ page: 'wrapped', taskId: null, year: null });
   });
 
   it('follows hash changes', async () => {
