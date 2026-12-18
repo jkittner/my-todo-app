@@ -2349,8 +2349,33 @@ fieldset.field legend {
 .is-intro h3,
 .is-total h3,
 .is-deadlines h3,
-.is-habit h3 {
+.is-habit h3,
+.is-haunted h3 {
   max-width: none;
+}
+
+/* The echoes are a filter, not a text shadow, so the three-line limit does not cut them off. */
+.story-ghost {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  max-width: 100%;
+  font-size: clamp(44px, 8vw, 112px);
+  line-height: 1.12;
+  filter: drop-shadow(0.05em 0.05em 0 rgb(255 233 201 / 0.28)) drop-shadow(0.1em 0.1em 0 rgb(255 233 201 / 0.12));
+  animation: haunt 900ms ease-out;
+}
+
+@keyframes haunt {
+  from {
+    filter: drop-shadow(0 0 0 rgb(255 233 201 / 0)) drop-shadow(0 0 0 rgb(255 233 201 / 0));
+  }
+}
+
+.story-card .story-ending {
+  margin-top: 24px;
 }
 
 .story-wall {

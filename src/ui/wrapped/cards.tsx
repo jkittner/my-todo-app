@@ -2,11 +2,13 @@ import type { ComponentChildren } from 'preact';
 import { formatDay, humanDuration } from '../../logic/dates';
 import {
   cardWall,
+  HAUNT_POINTS,
   percent,
   shareFacts,
   type Change,
   type Count,
   type FameEntry,
+  type Haunting,
   type ShareFacts,
   type Wrapped,
 } from '../../logic/wrapped';
@@ -22,6 +24,7 @@ export interface StoryCard {
 }
 
 const plural = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
+const times = (n: number) => (n === 1 ? 'Once' : `${n.toLocaleString('en')} times`);
 const MONTHS = Array.from({ length: 12 }, (_, m) =>
   new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2026, m, 1)),
 );
@@ -115,6 +118,24 @@ function Fame({ label, entry, value }: { label: string; entry: FameEntry | null;
         <span class="story-fame-value">{value(entry.value)}</span>
       </dd>
     </div>
+  );
+}
+
+function Ghost({ ghost, running }: { ghost: Haunting; running: boolean }) {
+  const rows: [string, string][] = [];
+  if (ghost.overdueDays) rows.push(['Past its first due date', plural(ghost.overdueDays, 'day')]);
+  if (ghost.moves) rows.push(['Due date moved', times(ghost.moves)]);
+  if (ghost.returns) rows.push(['Came back', times(ghost.returns)]);
+  const open = running ? 'It is still out there.' : 'It was still open when the year ended.';
+  return (
+    <>
+      <Facts rows={rows} />
+      <p class="story-ending">{ghost.finishedOn ? `You laid it to rest on ${formatDay(ghost.finishedOn)}.` : open}</p>
+      <p class="story-note">
+        Picked by points: {HAUNT_POINTS.day} for each day overdue, {HAUNT_POINTS.move} for each moved due date and{' '}
+        {HAUNT_POINTS.return} for each time it was reopened or sent back to To do.
+      </p>
+    </>
   );
 }
 
@@ -248,13 +269,19 @@ export function storyCards(w: Wrapped, onSave: (facts: ShareFacts) => void): Sto
         <dl class="story-fame">
           <Fame label="Waited longest to be finished" entry={w.fame.longest} value={humanDuration} />
           <Fame label="Fastest from In progress to Done" entry={w.fame.fastest} value={humanDuration} />
-          <Fame
-            label="Most rescheduled"
-            entry={w.fame.moved}
-            value={(n) => (n === 1 ? 'moved once' : `moved ${n} times`)}
-          />
+          <Fame label="Most rescheduled" entry={w.fame.moved} value={(n) => `moved ${times(n).toLowerCase()}`} />
         </dl>
       ),
+    },
+    w.haunted && {
+      key: 'haunted',
+      tone: 'plum',
+      heading: (
+        <>
+          You were haunted by <span class="story-ghost">{w.haunted.title}</span>
+        </>
+      ),
+      body: <Ghost ghost={w.haunted} running={w.running} />,
     },
     {
       key: 'deadlines',
@@ -268,10 +295,7 @@ export function storyCards(w: Wrapped, onSave: (facts: ShareFacts) => void): Sto
         <Facts
           rows={[
             ['Measured against the first due date', percent(w.deadlines.first)],
-            [
-              'Due dates moved',
-              w.deadlines.changes === 1 ? 'Once' : `${w.deadlines.changes.toLocaleString('en')} times`,
-            ],
+            ['Due dates moved', times(w.deadlines.changes)],
             ['Tasks with a moved due date', w.deadlines.movedTasks.toLocaleString('en')],
           ]}
         />

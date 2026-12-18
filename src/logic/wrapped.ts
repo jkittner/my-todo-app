@@ -1,5 +1,5 @@
 import type { Task } from '../model/task';
-import { addDays, msBetween, parseDateKey, toDateKey } from './dates';
+import { addDays, DAY_MS, msBetween, MINUTE_MS, parseDateKey, toDateKey } from './dates';
 import { periodRange, type Range } from './periods';
 import {
   categoryCounts,
@@ -38,6 +38,19 @@ export interface FameEntry {
   value: number;
 }
 
+/** The task that would not let go: overdue, put off and coming back. */
+export interface Haunting {
+  title: string;
+  /** Days past the first due date. */
+  overdueDays: number;
+  /** Times the due date was moved. */
+  moves: number;
+  /** Times it was reopened, or sent back from In progress to To do. */
+  returns: number;
+  /** Date key of the day it was finished; null while it was still open. */
+  finishedOn: string | null;
+}
+
 export interface Change {
   before: number;
   now: number;
@@ -69,6 +82,7 @@ export interface Wrapped {
   rhythm: { hours: number[]; hour: number; weekday: number } | null;
   topics: { categories: Count[]; tags: Count[] } | null;
   fame: { longest: FameEntry | null; fastest: FameEntry | null; moved: FameEntry | null } | null;
+  haunted: Haunting | null;
   /** Shares from 0 to 1, against the first and the final due date. */
   deadlines: { first: number; final: number; changes: number; movedTasks: number };
   habit: Habit | null;
@@ -140,6 +154,48 @@ function hallOfFame(tasks: Task[]): Wrapped['fame'] {
     if (!fastest || value < fastest.value) fastest = { title: t.title, value };
   }
   return longest || moved || fastest ? { longest, fastest, moved } : null;
+}
+
+/** Points per day overdue, per moved due date and per return. */
+export const HAUNT_POINTS = { day: 1, move: 7, return: 14 };
+/** Below this a task was merely a little late. */
+const MIN_HAUNT = 14;
+/** A move taken back sooner than this was a card dropped in the wrong column. */
+const SLIP_MS = 5 * MINUTE_MS;
+
+/**
+ * The task with the most haunting points among those finished between `from` and `end` and those
+ * still open at `end`. Histories are replayed up to `end`, so what happened later changes nothing.
+ */
+function hauntedBy(tasks: Task[], from: Date, end: Date): Haunting | null {
+  const until = (iso: string) => Date.parse(iso) <= end.getTime();
+  let best: { haunting: Haunting; score: number; createdAt: string } | null = null;
+  for (const t of tasks) {
+    const history = t.statusHistory.filter((c) => until(c.at));
+    const last = history.at(-1);
+    if (!last) continue;
+    let finishedAt: Date | null = null;
+    if (last.status === 'done') {
+      finishedAt = new Date(t.completedAt && until(t.completedAt) ? t.completedAt : last.at);
+      if (finishedAt < from) continue;
+    }
+    const lastDay = parseDateKey(toDateKey(finishedAt ?? end));
+    // Rounded, because a day is an hour shorter or longer when the clocks change.
+    const late = Math.round((lastDay.getTime() - parseDateKey(t.originalDueDate).getTime()) / DAY_MS);
+    const overdueDays = Math.max(0, late);
+    const moves = t.dueDateHistory.filter((c) => until(c.changedAt)).length;
+    const returns = history.filter((c, i) => {
+      const before = history[i - 1];
+      if (!before || msBetween(before.at, c.at) < SLIP_MS) return false;
+      return (before.status === 'done' && c.status !== 'done') || (before.status === 'doing' && c.status === 'todo');
+    }).length;
+    const score = overdueDays * HAUNT_POINTS.day + moves * HAUNT_POINTS.move + returns * HAUNT_POINTS.return;
+    if (score < MIN_HAUNT) continue;
+    if (best && (score < best.score || (score === best.score && msBetween(best.createdAt, t.createdAt) >= 0))) continue;
+    const finishedOn = finishedAt && toDateKey(finishedAt);
+    best = { haunting: { title: t.title, overdueDays, moves, returns, finishedOn }, score, createdAt: t.createdAt };
+  }
+  return best && best.haunting;
 }
 
 interface HabitRule extends Omit<Habit, 'reason'> {
@@ -245,10 +301,11 @@ function compare(all: Task[], finished: Finished[], shown: Task[], year: number,
 /** The year in review, or null when nothing was finished in it. */
 export function wrapped(tasks: Task[], year: number, now: Date): Wrapped | null {
   const all = finishedTasks(tasks);
-  const finished = finishedIn(all, periodRange({ kind: 'year', year }, now));
+  const range = periodRange({ kind: 'year', year }, now);
+  const finished = finishedIn(all, range);
   if (finished.length === 0) return null;
   const done = finished.map((f) => f.task);
-  const running = now < new Date(year + 1, 0, 1);
+  const running = now < range.to;
 
   const perDay = finishedPerDay(finished);
   const dayCounts = [...perDay.values()];
@@ -278,6 +335,7 @@ export function wrapped(tasks: Task[], year: number, now: Date): Wrapped | null 
         ? { categories: categories.slice(0, TOP_TOPICS), tags: tags.slice(0, TOP_TOPICS) }
         : null,
     fame: hallOfFame(done),
+    haunted: hauntedBy(tasks, range.from, running ? now : new Date(range.to.getTime() - 1)),
     deadlines: deadlines(done, now),
     habit: habits ? habitOf(finished) : null,
     lastYear: compare(tasks, all, done, year, now, running),

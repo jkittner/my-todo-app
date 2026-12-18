@@ -121,6 +121,117 @@ describe('year in review', () => {
     expect(wrapped([done(when, { startedAt: null })], 2026, NOW)!.fame).toMatchObject({ fastest: null, moved: null });
   });
 
+  describe('haunting', () => {
+    type Step = [Task['status'], Date];
+    const iso = (d: Date) => d.toISOString();
+    /** A task with the given status history, due far ahead unless told otherwise. */
+    const ghost = (title: string, steps: Step[], over: Partial<Task> = {}): Task => {
+      const [status, last] = steps.at(-1)!;
+      return {
+        ...makeTask({ title }),
+        status,
+        createdAt: iso(steps[0][1]),
+        completedAt: status === 'done' ? iso(last) : null,
+        dueDate: '2030-01-01',
+        originalDueDate: '2030-01-01',
+        statusHistory: steps.map(([s, at]) => ({ status: s, at: iso(at) })),
+        ...over,
+      };
+    };
+    const jan = (day: number, hour = 12, minute = 0) => new Date(2026, 0, day, hour, minute);
+    const moves = (n: number, at = jan(2)) => Array.from({ length: n }, () => ({ ...change, changedAt: iso(at) }));
+    /** The ghost of 2026; one harmless finished task makes sure there is a year to look at. */
+    const haunted = (tasks: Task[], now = NOW) => wrapped([done(jan(20)), ...tasks], 2026, now)!.haunted;
+    const open: Step[] = [['todo', jan(1)]];
+
+    it('needs fourteen points', () => {
+      expect(haunted([])).toBeNull();
+      expect(haunted([ghost('Late', open, { originalDueDate: '2026-10-02' })])).toBeNull();
+      expect(haunted([ghost('Later', open, { originalDueDate: '2026-10-01' })])).toEqual({
+        title: 'Later',
+        overdueDays: 14,
+        moves: 0,
+        returns: 0,
+        finishedOn: null,
+      });
+      expect(haunted([ghost('Moved', open, { dueDateHistory: moves(1) })])).toBeNull();
+      expect(haunted([ghost('Moved', open, { dueDateHistory: moves(2) })])).toMatchObject({ moves: 2, overdueDays: 0 });
+    });
+
+    it('counts tasks that were reopened or sent back', () => {
+      const back: Step[] = [
+        ['todo', jan(1)],
+        ['doing', jan(2)],
+        ['todo', jan(3)],
+        ['done', jan(4)],
+        ['doing', jan(5)],
+        ['done', jan(6)],
+        ['todo', jan(7)],
+      ];
+      expect(haunted([ghost('Back', back)])).toMatchObject({ returns: 3, finishedOn: null });
+      expect(haunted([ghost('Forward', back.slice(0, 2))])).toBeNull();
+    });
+
+    it('takes a quick move back for a slip', () => {
+      const slip = (minute: number): Step[] => [
+        ['todo', jan(1)],
+        ['done', jan(2, 12, 0)],
+        ['todo', jan(2, 12, minute)],
+      ];
+      expect(haunted([ghost('Slip', slip(4))])).toBeNull();
+      expect(haunted([ghost('Real', slip(5))])).toMatchObject({ returns: 1 });
+    });
+
+    it('adds everything up, open or finished', () => {
+      const overdue = ghost('Overdue', open, { originalDueDate: '2026-09-15' }); // 30 days
+      const mixed: Step[] = [
+        ['todo', jan(1)],
+        ['doing', jan(2)],
+        ['todo', jan(3)],
+        ['done', jan(13)],
+      ];
+      const both = ghost('Both', mixed, { originalDueDate: '2026-01-03', dueDateHistory: moves(1) }); // 10 + 7 + 14
+      expect(haunted([overdue, both])).toEqual({
+        title: 'Both',
+        overdueDays: 10,
+        moves: 1,
+        returns: 1,
+        finishedOn: '2026-01-13',
+      });
+      expect(haunted([both, overdue])!.title).toBe('Both');
+      expect(haunted([{ ...both, dueDateHistory: [] }, overdue])!.title).toBe('Overdue');
+    });
+
+    it('prefers the older task on a tie', () => {
+      const old = ghost('Old', [['todo', jan(1)]], { dueDateHistory: moves(2) });
+      const young = ghost('Young', [['todo', jan(2)]], { dueDateHistory: moves(2) });
+      expect(haunted([old, young])!.title).toBe('Old');
+      expect(haunted([young, old])!.title).toBe('Old');
+    });
+
+    it('looks at a past year as it was when it ended', () => {
+      const later = new Date(2027, 5, 1);
+      const feb = new Date(2027, 1, 1);
+      const due = { originalDueDate: '2026-12-01' };
+      const ended = (steps: Step[], over: Partial<Task> = due) => haunted([ghost('G', steps, over)], later);
+      // Open at the end of the year, finished or rescheduled only afterwards.
+      const finishedLater = { title: 'G', overdueDays: 30, moves: 0, returns: 0, finishedOn: null };
+      expect(ended([...open, ['done', feb]])).toEqual(finishedLater);
+      expect(ended(open, { ...due, dueDateHistory: moves(3, feb) })).toEqual(finishedLater);
+      // Finished in the year and reopened afterwards.
+      const reopened: Step[] = [...open, ['done', new Date(2026, 11, 20)], ['todo', feb]];
+      expect(ended(reopened)).toMatchObject({ overdueDays: 19, returns: 0, finishedOn: '2026-12-20' });
+      expect(ended([...reopened, ['done', new Date(2027, 2, 1)]])).toMatchObject({ finishedOn: '2026-12-20' });
+      // Finished before the year, or created after it.
+      const before: Step[] = [
+        ['todo', new Date(2025, 0, 1)],
+        ['done', new Date(2025, 5, 1)],
+      ];
+      expect(ended(before, { originalDueDate: '2025-01-01' })).toBeNull();
+      expect(ended([['todo', feb]], { originalDueDate: '2026-01-01' })).toBeNull();
+    });
+  });
+
   it('measures deadlines against the first and the final due date', () => {
     const when = new Date(2026, 5, 1, 12);
     const tasks = [

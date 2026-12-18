@@ -157,6 +157,50 @@ describe('year in review', () => {
     expect(screen.getByText('Once')).toBeInTheDocument();
   });
 
+  it('names the task that haunted you', async () => {
+    const ghost = { ...makeTask({ title: 'Renew passport', created: -100 }), originalDueDate: '2026-09-15' };
+    await open([...many(1), { ...ghost, dueDateHistory: [moved, moved, moved] }]);
+    expect(allTitles().slice(3, 6)).toEqual([
+      'Your hall of fame',
+      'You were haunted by Renew passport',
+      'You finished 100% on time',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Past its first due date').nextSibling).toHaveTextContent('30 days');
+    expect(dialog.getByText('Due date moved').nextSibling).toHaveTextContent('3 times');
+    expect(dialog.queryByText('Came back')).toBeNull();
+    expect(dialog.getByText('It is still out there.')).toBeInTheDocument();
+  });
+
+  it('says how the haunting ended', async () => {
+    const at = (month: number, day: number) => new Date(2026, month, day, 12).toISOString();
+    const back = done(new Date(2026, 6, 3), {
+      title: 'Boomerang',
+      statusHistory: [
+        { status: 'todo', at: at(0, 1) },
+        { status: 'doing', at: at(0, 2) },
+        { status: 'todo', at: at(0, 3) },
+        { status: 'done', at: new Date(2026, 6, 3).toISOString() },
+      ],
+    });
+    await open([back]);
+    goTo('haunted');
+    expect(title()).toBe('You were haunted by Boomerang');
+    expect(screen.getByText('Came back').nextSibling).toHaveTextContent('Once');
+    expect(screen.queryByText('Past its first due date')).toBeNull();
+    expect(screen.queryByText('Due date moved')).toBeNull();
+    expect(screen.getByText('You laid it to rest on Jul 3.')).toBeInTheDocument();
+  });
+
+  it('remembers what was still open when a past year ended', async () => {
+    const ghost = { ...makeTask({ title: 'Attic', created: -400 }), originalDueDate: '2025-11-01' };
+    await open([...many(1, 2025), ghost]);
+    goTo('haunted');
+    expect(screen.getByText('It was still open when the year ended.')).toBeInTheDocument();
+  });
+
   it('counts several moves of one task', async () => {
     await open([done(new Date(2026, 3, 1), { dueDateHistory: [moved, moved] })]);
     goTo('hall of fame');
@@ -211,7 +255,8 @@ describe('year in review', () => {
   it('saves the summary as an image without passing on task titles', async () => {
     const png = new Blob(['png']);
     vi.mocked(renderWrappedImage).mockResolvedValue(png);
-    const user = await open(many(2, 2026, { title: 'Secret plan', categories: ['Work'] }));
+    const secret = { title: 'Secret plan', categories: ['Work'], dueDateHistory: [moved, moved] };
+    const user = await open(many(2, 2026, secret));
     allTitles();
     await user.click(screen.getByRole('button', { name: 'Save as image' }));
     expect(downloadBlob).toHaveBeenCalledWith('todo-board-2026.png', png);
