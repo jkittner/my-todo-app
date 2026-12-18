@@ -100,6 +100,11 @@ export function formatDateKey(key: string, now: Date): string {
   return d.getFullYear() === now.getFullYear() ? shortFmt.format(d) : longFmt.format(d);
 }
 
+/** "Oct 18" whatever the year, for labels with little room. */
+export function formatDay(key: string): string {
+  return shortFmt.format(parseDateKey(key));
+}
+
 export function formatTimestamp(iso: string): string {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 }

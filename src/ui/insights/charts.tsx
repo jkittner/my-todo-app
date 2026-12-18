@@ -17,10 +17,15 @@ interface Tip {
   text: string;
   x: number;
   y: number;
+  /** Where the mark sits across the chart, 0 (left edge) to 1 (right edge). */
+  across: number;
 }
 
-/** Hover and focus tooltip shared by the marks inside one chart. */
-function useTip() {
+/**
+ * Hover and focus tooltip shared by the marks inside one chart. It is centred on its mark, or with
+ * `inside` slides from left- to right-aligned across the chart so it never sticks out at the edges.
+ */
+export function useTip(inside = false) {
   const [tip, setTip] = useState<Tip | null>(null);
   const bind = (text: string) => {
     const show = (e: Event) => {
@@ -28,19 +33,29 @@ function useTip() {
       const box = mark.closest('.chart-body') as HTMLElement;
       const m = mark.getBoundingClientRect();
       const b = box.getBoundingClientRect();
-      setTip({ text, x: m.left - b.left + m.width / 2, y: m.top - b.top });
+      const x = m.left - b.left + m.width / 2;
+      setTip({ text, x, y: m.top - b.top, across: x / Math.max(1, b.width) });
     };
     return {
       onPointerEnter: show,
       onFocus: show,
       onPointerLeave: () => setTip(null),
       onBlur: () => setTip(null),
-      tabIndex: 0,
+      // Lower case: Preact keeps the case on SVG elements, where browsers ignore `tabIndex`.
+      tabindex: 0,
       'aria-label': text,
     };
   };
   const node = tip && (
-    <div class="chart-tip" role="tooltip" style={{ left: `${tip.x}px`, top: `${tip.y}px` }}>
+    <div
+      class="chart-tip"
+      role="tooltip"
+      style={{
+        left: `${tip.x}px`,
+        top: `${tip.y}px`,
+        transform: inside ? `translate(${-100 * tip.across}%, calc(-100% - 8px))` : undefined,
+      }}
+    >
       {tip.text}
     </div>
   );
@@ -51,6 +66,8 @@ export function ChartCard(p: {
   title: string;
   note?: string;
   wide?: boolean;
+  /** Buttons that choose the period shown. */
+  controls?: ComponentChildren;
   children: ComponentChildren;
   table: ComponentChildren;
 }) {
@@ -58,6 +75,7 @@ export function ChartCard(p: {
     <section class={`chart-card ${p.wide ? 'is-wide' : ''}`}>
       <h3>{p.title}</h3>
       {p.note && <p class="chart-note">{p.note}</p>}
+      {p.controls}
       {p.children}
       <details class="chart-table">
         <summary>Show as table</summary>
@@ -375,7 +393,7 @@ export function niceStep(v: number): number {
 }
 
 /** Tracks an element's rendered width so SVG text stays at its real size. */
-function useWidth(fallback: number) {
+export function useWidth(fallback: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {

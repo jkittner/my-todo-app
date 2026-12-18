@@ -11,6 +11,8 @@ import {
   niceStep,
   ShareBar,
 } from '../src/ui/insights/charts';
+import { monthLabels } from '../src/ui/insights/OverTime';
+import { ringValues } from '../src/ui/insights/Radar';
 import { calendarDay, CalendarView, fitLines, monthGrid, weekLines } from '../src/ui/calendar/CalendarView';
 import { DataMenu } from '../src/ui/data/DataMenu';
 import { serializeBackup } from '../src/io/backup';
@@ -45,7 +47,11 @@ describe('Insights', () => {
   it('summarises flow, draws every chart, and lists tasks due this month', async () => {
     render(<Insights tasks={tasks()} now={NOW} />);
     expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument();
-    const flow = screen.getByRole('region', { name: 'How work moves' });
+    const longTerm = screen.getByRole('region', { name: 'Long-term statistics' });
+    const overTime = screen.getByRole('region', { name: 'Over time' });
+    expect(within(longTerm).queryByRole('button', { name: 'Today' })).toBeNull();
+    expect(within(overTime).getAllByRole('heading', { level: 3 })).toHaveLength(5);
+    const flow = within(longTerm).getByRole('region', { name: 'How work moves' });
     expect(within(flow).getByText('Median wait before starting').nextSibling).toHaveTextContent('3 days');
     expect(within(flow).getByText('Median time worked').nextSibling).toHaveTextContent('5 days');
     expect(within(flow).getByText('Finished late against the first due date').nextSibling).toHaveTextContent(
@@ -65,11 +71,14 @@ describe('Insights', () => {
       'Time to complete by category',
       'Priority and status',
       'Completed and overdue per week',
+      'Finished tasks per day',
+      'Finished tasks by time of day',
+      'Finished tasks by category',
     ])
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     expect(screen.getByLabelText('To do: 2 tasks (50%)')).toBeInTheDocument();
     expect(screen.getByLabelText('High: 2 tasks (50%)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Work: 2 tasks')).toBeInTheDocument();
+    expect(within(longTerm).getByLabelText('Work: 2 tasks')).toBeInTheDocument();
     // Only the rescheduled task is done: started 8 days ago, finished 3 days ago.
     const completion = screen.getByRole('heading', { name: 'Time to complete by category' })
       .parentElement as HTMLElement;
@@ -81,7 +90,7 @@ describe('Insights', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('High, To do: 1 tasks')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Completed and overdue tasks per week' })).toBeInTheDocument();
-    expect(screen.getAllByText('Show as table')).toHaveLength(6);
+    expect(screen.getAllByText('Show as table')).toHaveLength(9);
 
     const month = screen.getByRole('region', { name: 'Due in October 2026' });
     const rows = within(month).getAllByRole('row').slice(1);
@@ -110,7 +119,9 @@ describe('Insights', () => {
     expect(screen.getByRole('region', { name: 'Due in September 2026' })).toHaveTextContent(
       'Nothing is due in September 2026.',
     );
-    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await user.click(
+      within(screen.getByRole('region', { name: 'Due in September 2026' })).getByRole('button', { name: 'Today' }),
+    );
     expect(links('Due in October 2026')).toHaveLength(3);
   });
 
@@ -127,7 +138,7 @@ describe('Insights', () => {
     await user.click(screen.getByRole('button', { name: 'Next month' }));
     expect(section.style.minHeight).toBe('400px');
     Object.defineProperty(section, 'offsetHeight', { value: 600, configurable: true });
-    await user.click(screen.getByRole('button', { name: 'Today' }));
+    await user.click(within(section).getByRole('button', { name: 'Today' }));
     expect(section.style.minHeight).toBe('600px');
   });
 
@@ -158,9 +169,11 @@ describe('Insights', () => {
   it('handles an empty board', () => {
     render(<Insights tasks={[]} now={NOW} />);
     expect(screen.getAllByText('Not enough data yet')).toHaveLength(2);
-    expect(screen.getAllByText('No tasks to show yet.')).toHaveLength(3);
+    expect(screen.getAllByText('No tasks to show yet.')).toHaveLength(4);
     expect(screen.getByText('No completed tasks yet.')).toBeInTheDocument();
     expect(screen.getByText('Nothing is due in October 2026.')).toBeInTheDocument();
+    expect(screen.getAllByText('No tasks finished in the past year')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Previous 12 weeks' })).toBeDisabled();
     expect(screen.getAllByText(/^0 tasks$/)).toHaveLength(2);
   });
 
@@ -181,6 +194,190 @@ describe('Insights', () => {
         .getAllByRole('link')
         .map((l) => l.textContent),
     ).toEqual(['Earlier title', 'Plain']);
+  });
+});
+
+describe('Insights over time', () => {
+  /** A task finished at a local time. */
+  const doneAt = (when: Date, categories: string[] = []) => ({
+    ...walk(makeTask({ categories, created: -500 }), [['done', 0]]),
+    completedAt: when.toISOString(),
+  });
+  const card = (title: string) =>
+    within(screen.getByRole('heading', { name: title }).closest('section') as HTMLElement);
+  const finished = () => [
+    doneAt(new Date(2025, 2, 4, 9, 30), ['Work']), // a Tuesday, more than a year ago
+    doneAt(new Date(2025, 11, 1, 9, 30), ['Work', 'Home']), // a Monday
+    doneAt(new Date(2026, 9, 12, 9, 10), ['Work']), // a Monday
+    doneAt(new Date(2026, 9, 12, 9, 50), ['Errands']),
+    doneAt(new Date(2026, 9, 15, 8, 0)), // today, a Thursday
+  ];
+
+  it('shades each day of the past year, or of one year', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={finished()} now={NOW} />);
+    const days = card('Finished tasks per day');
+    expect(days.getByText('4 tasks finished in the past year')).toBeInTheDocument();
+    expect(days.getAllByRole('img')).toHaveLength(365);
+    expect(days.getByRole('img', { name: 'Mon, Oct 12: 2 tasks finished' })).toHaveClass('heat-2');
+    expect(days.getByRole('img', { name: 'Mon, Dec 1, 2025: 1 task finished' })).toHaveClass('heat-1');
+    expect(days.getByRole('img', { name: 'Tue, Oct 13: no tasks finished' })).toHaveClass('heat-0');
+    // The table lists only days with finished tasks, newest first.
+    expect(
+      days
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(['Oct 151', 'Oct 122', 'Dec 1, 20251']);
+    expect(days.queryByRole('button', { name: 'Previous year' })).toBeNull();
+
+    await user.click(days.getByRole('button', { name: 'By year' }));
+    expect(days.getByRole('button', { name: 'By year' })).toHaveAttribute('aria-pressed', 'true');
+    expect(days.getByText('3 tasks finished in 2026')).toBeInTheDocument();
+    // January 1 to today; the rest of the year is left blank.
+    expect(days.getAllByRole('img')).toHaveLength(288);
+    expect(days.getByRole('button', { name: 'Next year' })).toBeDisabled();
+    expect(days.getByRole('button', { name: 'Today' })).toBeDisabled();
+
+    await user.click(days.getByRole('button', { name: 'Previous year' }));
+    expect(days.getByText('2 tasks finished in 2025')).toBeInTheDocument();
+    expect(days.getAllByRole('img')).toHaveLength(365);
+    expect(days.getByRole('button', { name: 'Previous year' })).toBeDisabled();
+    await user.click(days.getByRole('button', { name: 'Today' }));
+    expect(days.getByText('3 tasks finished in 2026')).toBeInTheDocument();
+    await user.click(days.getByRole('button', { name: 'Past year' }));
+    expect(days.getByText('4 tasks finished in the past year')).toBeInTheDocument();
+    // The other charts keep their own period.
+    expect(card('Finished tasks by time of day').getByText(/in the past year$/)).toBeInTheDocument();
+  });
+
+  it('moves between squares with the arrow keys from a single tab stop', () => {
+    render(<Insights tasks={finished()} now={NOW} />);
+    const days = card('Finished tasks per day');
+    const stops = () => days.getAllByRole('img').filter((c) => c.getAttribute('tabindex') === '0');
+    const today = days.getByRole('img', { name: 'Thu, Oct 15: 1 task finished' });
+    expect(stops()).toEqual([today]);
+    act(() => today.focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Thu, Oct 15: 1 task finished');
+    const press = (key: string) => {
+      act(() => void fireEvent.keyDown(document.activeElement as Element, { key }));
+      return document.activeElement?.getAttribute('aria-label');
+    };
+    expect(press('ArrowUp')).toBe('Wed, Oct 14: no tasks finished');
+    expect(press('ArrowLeft')).toBe('Wed, Oct 7: no tasks finished');
+    expect(press('ArrowDown')).toBe('Thu, Oct 8: no tasks finished');
+    expect(press('ArrowRight')).toBe('Thu, Oct 15: 1 task finished');
+    // Nothing after today, and other keys do nothing.
+    expect(press('ArrowRight')).toBe('Thu, Oct 15: 1 task finished');
+    expect(press('a')).toBe('Thu, Oct 15: 1 task finished');
+    press('ArrowUp');
+    expect(stops()).toEqual([document.activeElement]);
+  });
+
+  it('adds up finished tasks by weekday and hour', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={finished()} now={NOW} />);
+    const hours = card('Finished tasks by time of day');
+    expect(hours.getAllByRole('img')).toHaveLength(7 * 24);
+    expect(hours.getByRole('img', { name: 'Mon, 09:00 to 10:00: 3 tasks finished' })).toBeInTheDocument();
+    expect(hours.getByRole('img', { name: 'Thu, 08:00 to 09:00: 1 task finished' })).toBeInTheDocument();
+    expect(hours.getByRole('img', { name: 'Sun, 23:00 to 24:00: no tasks finished' })).toBeInTheDocument();
+    expect(hours.getByRole('row', { name: '09:00 3 0 0 0 0 0 0' })).toBeInTheDocument();
+    await user.click(hours.getByRole('button', { name: 'By year' }));
+    expect(hours.getByRole('img', { name: 'Mon, 09:00 to 10:00: 2 tasks finished' })).toBeInTheDocument();
+  });
+
+  it('labels the shades with the counts they stand for', () => {
+    const at9 = (n: number, date: number) =>
+      Array.from({ length: n }, () => doneAt(new Date(2026, 9, date, 9), ['Work']));
+    render(<Insights tasks={[at9(2, 5), at9(4, 6), at9(5, 7), at9(8, 8)].flat()} now={NOW} />);
+    const legend = card('Finished tasks per day').getByRole('list', { name: 'Tasks per square' });
+    expect([...legend.children].map((li) => li.textContent)).toEqual(['0', '1–3', '4', '5', '6+']);
+  });
+
+  it('draws finished tasks by category and steps through months', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={finished()} now={NOW} />);
+    const radar = card('Finished tasks by category');
+    const labels = () => [...document.querySelectorAll('.radar-label')].map((t) => t.textContent);
+    expect(labels()).toEqual(['Errands 1', 'Home 1', 'Work 2', 'No category 1']);
+    expect(radar.getByRole('img', { name: 'Work: 2 tasks finished' })).toBeInTheDocument();
+    await user.click(radar.getByRole('button', { name: 'By month' }));
+    expect(radar.getByText('3 tasks finished in October 2026')).toBeInTheDocument();
+    // Categories without finished tasks keep their place but get no mark.
+    expect(labels()).toEqual(['Errands 1', 'Home 0', 'Work 1', 'No category 1']);
+    expect(radar.getAllByRole('img')).toHaveLength(3);
+    await user.click(radar.getByRole('button', { name: 'Previous month' }));
+    expect(radar.getByText('No tasks finished in September 2026')).toBeInTheDocument();
+    expect(radar.queryAllByRole('img')).toHaveLength(0);
+    await user.click(radar.getByRole('button', { name: 'Next month' }));
+    expect(radar.getByRole('button', { name: 'Next month' })).toBeDisabled();
+    await user.click(radar.getByRole('button', { name: 'By year' }));
+    await user.click(radar.getByRole('button', { name: 'Previous year' }));
+    expect(labels()).toEqual(['Errands 0', 'Home 1', 'Work 2', 'No category 0']);
+  });
+
+  it('falls back to bars when there are too few categories for a shape', () => {
+    render(<Insights tasks={[doneAt(new Date(2026, 9, 1), ['Work', 'Home'])]} now={NOW} />);
+    const radar = card('Finished tasks by category');
+    expect(document.querySelector('.radar-svg')).toBeNull();
+    expect(radar.getByLabelText('Home: 1 tasks')).toBeInTheDocument();
+  });
+
+  it('draws the 12 largest categories, shortens long names, and lists every one in the table', () => {
+    const names = Array.from(
+      { length: 13 },
+      (_, i) => `Category number ${String.fromCharCode(65 + i)} with a long name`,
+    );
+    const when = new Date(2026, 9, 1);
+    // Each twice except the first, which is left out of the drawing.
+    render(<Insights tasks={[doneAt(when, names), doneAt(when, names.slice(1))]} now={NOW} />);
+    const radar = card('Finished tasks by category');
+    expect(radar.getByText(/Showing the 12 largest categories; 1 more in the table\.$/)).toBeInTheDocument();
+    expect(radar.getAllByRole('img')).toHaveLength(12);
+    expect(radar.getAllByRole('row')).toHaveLength(14);
+    expect([...document.querySelectorAll('.radar-label')][3]).toHaveTextContent(/^Category.*… 2$/);
+  });
+
+  it('steps the weekly chart 12 weeks at a time, up to the current week', async () => {
+    const user = userEvent.setup();
+    render(<Insights tasks={[makeTask({ created: -100, dueDate: day(-95) })]} now={NOW} />);
+    const weekly = card('Completed and overdue per week');
+    const weeks = () =>
+      weekly
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => within(r).getByRole('rowheader').textContent);
+    expect(weekly.getByText('Jul 27 to Oct 18')).toBeInTheDocument();
+    expect(weekly.getByRole('button', { name: 'Next 12 weeks' })).toBeDisabled();
+    expect(weekly.getByRole('button', { name: 'Today' })).toBeDisabled();
+    await user.click(weekly.getByRole('button', { name: 'Previous 12 weeks' }));
+    expect(weekly.getByText('May 4 to Jul 26')).toBeInTheDocument();
+    expect(weeks()).toHaveLength(12);
+    expect(weeks().at(-1)).toBe('Jul 20');
+    // The only task was created in this window.
+    expect(weekly.getByRole('button', { name: 'Previous 12 weeks' })).toBeDisabled();
+    await user.click(weekly.getByRole('button', { name: 'Next 12 weeks' }));
+    expect(weekly.getByText('Jul 27 to Oct 18')).toBeInTheDocument();
+    await user.click(weekly.getByRole('button', { name: 'Previous 12 weeks' }));
+    await user.click(weekly.getByRole('button', { name: 'Today' }));
+    expect(weekly.getByText('Jul 27 to Oct 18')).toBeInTheDocument();
+  });
+
+  it('names months over the week that holds the 1st', () => {
+    const text = (from: Date, to: Date) => monthLabels(from, to).map((l) => `${l.col} ${l.text}`);
+    expect(text(new Date(2026, 0, 1), new Date(2026, 3, 1))).toEqual(['0 Jan', '4 Feb', '8 Mar']);
+    // A partial first month is named only if the next name leaves it room.
+    expect(text(new Date(2025, 9, 20), new Date(2025, 11, 2))).toEqual(['1 Nov', '6 Dec']);
+    expect(text(new Date(2025, 9, 6), new Date(2025, 10, 2))).toEqual(['0 Oct', '3 Nov']);
+    expect(text(new Date(2025, 9, 6), new Date(2025, 9, 9))).toEqual(['0 Oct']);
+  });
+
+  it('puts spider graph rings at whole numbers', () => {
+    expect(ringValues(0)).toEqual([1]);
+    expect(ringValues(3)).toEqual([1, 2, 3]);
+    expect(ringValues(5)).toEqual([2, 4, 6]);
+    expect(ringValues(184)).toEqual([50, 100, 150, 200]);
   });
 });
 

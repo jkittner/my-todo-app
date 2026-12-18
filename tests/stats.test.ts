@@ -7,7 +7,14 @@ import {
   categoryCounts,
   durationMs,
   dueDateAt,
+  finishedByHour,
+  finishedCategories,
+  finishedIn,
+  finishedPerDay,
+  finishedTasks,
   flowSummary,
+  heatCuts,
+  heatLevel,
   median,
   priorityByStatus,
   priorityCounts,
@@ -256,8 +263,91 @@ describe('chart series', () => {
     expect(weeklyDoneVsOverdue([], NOW)).toHaveLength(12);
   });
 
+  it('moves the weekly window back in time', () => {
+    const lateDone = walk(makeTask({ created: -30, dueDate: day(-20) }), [['done', -2]]);
+    const points = weeklyDoneVsOverdue([lateDone], NOW, 2, 2);
+    expect(points).toEqual([
+      { weekStart: '2026-09-21', done: 0, overdue: 1 },
+      { weekStart: '2026-09-28', done: 0, overdue: 1 },
+    ]);
+    // Adjoining windows neither overlap nor leave a gap.
+    expect(weeklyDoneVsOverdue([], NOW, 12, 12).at(-1)?.weekStart).toBe('2026-07-20');
+    expect(weeklyDoneVsOverdue([], NOW)[0].weekStart).toBe('2026-07-27');
+  });
+
   it('ignores tasks created after a week ended', () => {
     const t = moveTask(makeTask({ created: -1, dueDate: day(-30) }), 'todo', at(0));
     expect(weeklyDoneVsOverdue([t], NOW, 2).map((p) => p.overdue)).toEqual([0, 1]);
+  });
+});
+
+describe('finished tasks over time', () => {
+  /** A task finished at a local time. */
+  const doneAt = (when: Date, categories: string[] = []) => ({
+    ...walk(makeTask({ categories, created: -800 }), [['done', 0]]),
+    completedAt: when.toISOString(),
+  });
+
+  it('collects finished tasks, earliest first', () => {
+    const late = doneAt(new Date(2026, 9, 14, 23, 59));
+    const early = doneAt(new Date(2026, 9, 12, 0, 0));
+    const list = finishedTasks([late, makeTask(), { ...late, completedAt: null }, early]);
+    expect(list.map((f) => f.task)).toEqual([early, late]);
+    expect(list[0].at).toEqual(new Date(2026, 9, 12));
+  });
+
+  it('includes the start of a range and leaves out its end', () => {
+    const list = finishedTasks([
+      doneAt(new Date(2025, 11, 31, 23, 59)),
+      doneAt(new Date(2026, 0, 1)),
+      doneAt(new Date(2026, 11, 31, 23, 59)),
+      doneAt(new Date(2027, 0, 1)),
+    ]);
+    const year = finishedIn(list, { from: new Date(2026, 0, 1), to: new Date(2027, 0, 1) });
+    expect(year).toEqual(list.slice(1, 3));
+  });
+
+  it('counts by local day and by weekday and hour', () => {
+    const list = finishedTasks([
+      doneAt(new Date(2026, 9, 12, 0, 5)), // Monday
+      doneAt(new Date(2026, 9, 12, 23, 55)),
+      doneAt(new Date(2026, 9, 5, 23, 10)), // the Monday before
+      doneAt(new Date(2026, 9, 11, 14, 0)), // Sunday
+    ]);
+    expect([...finishedPerDay(list)]).toEqual([
+      ['2026-10-05', 1],
+      ['2026-10-11', 1],
+      ['2026-10-12', 2],
+    ]);
+    const hours = finishedByHour(list);
+    expect(hours).toHaveLength(7);
+    expect(hours[0][0]).toBe(1);
+    expect(hours[0][23]).toBe(2);
+    expect(hours[6][14]).toBe(1);
+    expect(hours.flat().reduce((a, b) => a + b)).toBe(4);
+  });
+
+  it('shades by quartile, so an outlier does not wash out the rest', () => {
+    expect(heatCuts([])).toEqual([1, 2, 3]);
+    expect(heatCuts([0, 0])).toEqual([1, 2, 3]);
+    expect(heatCuts([1, 1, 1, 2, 2, 23])).toEqual([1, 2, 3]);
+    expect(heatCuts([0, 4, 8, 12, 16, 200])).toEqual([8, 12, 16]);
+    // Equal counts still give rising cut-offs.
+    expect(heatCuts([5, 5, 5])).toEqual([5, 6, 7]);
+    expect([0, 1, 8, 9, 12, 16, 17].map((n) => heatLevel(n, [8, 12, 16]))).toEqual([0, 1, 1, 2, 2, 3, 4]);
+  });
+
+  it('orders categories by name with uncategorised tasks last, keeping the largest', () => {
+    const when = new Date(2026, 9, 1);
+    const list = finishedTasks([
+      doneAt(when, ['Work', 'Zoo']),
+      doneAt(when, ['Work', 'Zoo']),
+      doneAt(when, ['Errands']),
+      doneAt(when),
+      doneAt(when),
+    ]);
+    const all = ['Errands', 'Work', 'Zoo', 'No category'];
+    expect(finishedCategories(list, 12)).toEqual({ all, shown: all });
+    expect(finishedCategories(list, 3)).toEqual({ all, shown: ['Work', 'Zoo', 'No category'] });
   });
 });

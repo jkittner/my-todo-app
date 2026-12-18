@@ -1,6 +1,7 @@
 import { PRIORITIES, STATUSES, type Priority, type Status, type Task } from '../model/task';
 import { addDays, dueDeadline, msBetween, startOfWeek, toDateKey } from './dates';
 import { isDueThisWeek, isOverdue } from './filter';
+import type { Range } from './periods';
 
 export interface Span {
   ms: number;
@@ -230,11 +231,11 @@ export interface WeekPoint {
 }
 
 /**
- * For each of the last `weeks` weeks (Monday-based, current week last): how many tasks were
- * completed that week, and how many open tasks were past their due date when the week ended
- * (or now, for the current week).
+ * For each of `weeks` weeks (Monday-based), ending `back` weeks before the current one: how many
+ * tasks were completed that week, and how many open tasks were past their due date when the week
+ * ended (or now, for the current week).
  */
-export function weeklyDoneVsOverdue(tasks: Task[], now: Date, weeks = 12): WeekPoint[] {
+export function weeklyDoneVsOverdue(tasks: Task[], now: Date, weeks = 12, back = 0): WeekPoint[] {
   // Parse every timestamp once; the week loop below then only compares numbers.
   const deadlines = new Map<string, number>();
   const deadlineMs = (key: string) => {
@@ -250,10 +251,10 @@ export function weeklyDoneVsOverdue(tasks: Task[], now: Date, weeks = 12): WeekP
     reschedules: t.dueDateHistory.map((c) => [Date.parse(c.changedAt), deadlineMs(c.to)] as const),
   }));
 
-  const thisWeek = startOfWeek(now);
+  const lastWeek = addDays(startOfWeek(now), -7 * back);
   const points: WeekPoint[] = [];
   for (let i = weeks - 1; i >= 0; i--) {
-    const start = addDays(thisWeek, -7 * i);
+    const start = addDays(lastWeek, -7 * i);
     const startMs = start.getTime();
     const nextWeekMs = addDays(start, 7).getTime();
     const endMs = Math.min(nextWeekMs, now.getTime());
@@ -272,4 +273,72 @@ export function weeklyDoneVsOverdue(tasks: Task[], now: Date, weeks = 12): WeekP
     points.push({ weekStart: toDateKey(start), done, overdue });
   }
   return points;
+}
+
+// ---- Finished tasks over time -------------------------------------------
+
+/** A finished task with the moment it was moved to Done, parsed once. */
+export interface Finished {
+  task: Task;
+  at: Date;
+}
+
+/** Done tasks with a completion time, earliest first. */
+export function finishedTasks(tasks: Task[]): Finished[] {
+  return tasks
+    .filter((t) => t.status === 'done' && t.completedAt)
+    .map((task) => ({ task, at: new Date(task.completedAt as string) }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+export function finishedIn(finished: Finished[], { from, to }: Range): Finished[] {
+  return finished.filter(({ at }) => at >= from && at < to);
+}
+
+/** Finished tasks per local date key; days without any are left out. */
+export function finishedPerDay(finished: Finished[]): Map<string, number> {
+  const days = new Map<string, number>();
+  for (const { at } of finished) {
+    const key = toDateKey(at);
+    days.set(key, (days.get(key) ?? 0) + 1);
+  }
+  return days;
+}
+
+/** Finished tasks as `[weekday][hour]` in local time, Monday first. */
+export function finishedByHour(finished: Finished[]): number[][] {
+  const hours = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+  for (const { at } of finished) hours[(at.getDay() + 6) % 7][at.getHours()]++;
+  return hours;
+}
+
+/** The highest count of heat map shades 1 to 3; anything above the last gets shade 4. */
+export type HeatCuts = [number, number, number];
+
+/**
+ * Cut-offs at the quartiles of the non-zero counts, so one very busy day cannot wash out the
+ * rest. Each is at least one above the last, so no shade stands for an empty range.
+ */
+export function heatCuts(counts: number[]): HeatCuts {
+  const s = counts.filter((c) => c > 0).sort((a, b) => a - b);
+  if (s.length === 0) return [1, 2, 3];
+  const a = Math.floor(quantile(s, 0.25));
+  const b = Math.max(a + 1, Math.floor(quantile(s, 0.5)));
+  return [a, b, Math.max(b + 1, Math.floor(quantile(s, 0.75)))];
+}
+
+/** Shade 0 (empty) to 4 (busiest) for a count. */
+export function heatLevel(count: number, cuts: HeatCuts): number {
+  return count === 0 ? 0 : 1 + cuts.filter((c) => count > c).length;
+}
+
+/**
+ * Categories of finished tasks in alphabetical order, "No category" last. `shown` keeps the `max`
+ * largest of them. Taken from all finished tasks, the order stays the same whatever period is drawn.
+ */
+export function finishedCategories(finished: Finished[], max: number): { all: string[]; shown: string[] } {
+  const largest = categoryCounts(finished.map((f) => f.task)).map((c) => c.label);
+  const kept = new Set(largest.slice(0, max));
+  const all = largest.sort((a, b) => Number(a === NO_CATEGORY) - Number(b === NO_CATEGORY) || a.localeCompare(b));
+  return { all, shown: all.filter((c) => kept.has(c)) };
 }

@@ -26,6 +26,11 @@
   --c-done: #2c3b4c;
   --c-overdue: #b42318;
   --c-bar: #5f7388;
+  --heat-0: var(--well);
+  --heat-1: #9daab8;
+  --heat-2: #74879b;
+  --heat-3: #4d6074;
+  --heat-4: #2c3b4c;
 
   --shadow-lift: 0 6px 18px rgb(20 24 28 / 0.18);
   --font: 'Public Sans', system-ui, sans-serif;
@@ -62,6 +67,10 @@
     --c-done: #bccada;
     --c-overdue: #d2433c;
     --c-bar: #8296ab;
+    --heat-1: #506072;
+    --heat-2: #73879b;
+    --heat-3: #98aabd;
+    --heat-4: #c9d5e2;
 
     --shadow-lift: 0 6px 18px rgb(0 0 0 / 0.5);
   }
@@ -194,7 +203,12 @@ main:focus {
   border-color: var(--rule-strong);
 }
 
-.button-secondary:hover {
+.button-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button-secondary:hover:not(:disabled) {
   border-color: var(--ink);
 }
 
@@ -1365,11 +1379,22 @@ fieldset.field legend {
   margin-bottom: 16px;
 }
 
+.insights-section + .insights-section {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+
+.insights-section > h2 {
+  font-size: 18px;
+  margin-bottom: 14px;
+}
+
 .flow {
   margin-bottom: 24px;
 }
 
-.flow h2,
+.flow h3,
 .month-table-head {
   display: flex;
   flex-wrap: wrap;
@@ -1378,7 +1403,11 @@ fieldset.field legend {
   margin-bottom: 10px;
 }
 
-.month-table h2 {
+.flow h3 {
+  font-size: 14px;
+}
+
+.month-table h3 {
   font-size: 16px;
   margin: 0;
   min-width: 190px;
@@ -1434,6 +1463,19 @@ fieldset.field legend {
   margin: 2px 0 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.period-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.chart-summary {
+  margin: 10px 0 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .chart-body {
@@ -1703,6 +1745,144 @@ fieldset.field legend {
   stroke-width: 2;
 }
 
+/* Heat maps: weekday labels stay put while the squares scroll sideways on narrow screens. */
+.heat {
+  display: flex;
+}
+
+.heat-days {
+  flex: none;
+  width: 34px; /* ROW_LABEL_PX in HeatGrid */
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.heat-days span {
+  display: block;
+}
+
+.heat-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.heat-svg {
+  display: block;
+}
+
+.heat-svg .tick {
+  fill: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-cell:hover {
+  stroke: var(--ink);
+}
+
+.heat-cell:focus-visible {
+  outline: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.heat-0 {
+  fill: var(--heat-0);
+  background: var(--heat-0);
+}
+
+.heat-1 {
+  fill: var(--heat-1);
+  background: var(--heat-1);
+}
+
+.heat-2 {
+  fill: var(--heat-2);
+  background: var(--heat-2);
+}
+
+.heat-3 {
+  fill: var(--heat-3);
+  background: var(--heat-3);
+}
+
+.heat-4 {
+  fill: var(--heat-4);
+  background: var(--heat-4);
+}
+
+.heat-legend {
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.radar-grid {
+  fill: none;
+  stroke: var(--rule);
+}
+
+.radar-shape {
+  fill: var(--c-bar);
+  fill-opacity: 0.22;
+  stroke: var(--c-bar);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.radar-tick,
+.radar-label {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.radar-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  dominant-baseline: middle;
+  stroke: var(--surface);
+  stroke-width: 3;
+  paint-order: stroke;
+  pointer-events: none;
+}
+
+.radar-label {
+  fill: var(--ink);
+}
+
+.radar-value {
+  fill: var(--muted);
+}
+
+.radar-hit {
+  fill: transparent;
+}
+
+.radar-dot {
+  fill: var(--c-bar);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.radar-mark:hover .radar-dot,
+.radar-mark:focus-visible .radar-dot {
+  fill: var(--ink);
+}
+
+.radar-mark:focus-visible {
+  outline: none;
+}
+
+.radar-mark:focus-visible .radar-hit {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
 .chart-table {
   margin-top: 12px;
   font-size: 13px;
@@ -1758,6 +1938,10 @@ fieldset.field legend {
 
 .table-scroll {
   overflow-x: auto;
+}
+
+.table-tall {
+  max-height: 320px;
 }
 
 /* ---- Calendar ------------------------------------------------------- */
@@ -2070,7 +2254,10 @@ fieldset.field legend {
   .swatch,
   .share-seg,
   .stack-seg,
-  .bar {
+  .bar,
+  .heat-cell,
+  .radar-shape,
+  .radar-dot {
     forced-color-adjust: none;
   }
 }

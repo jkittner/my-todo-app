@@ -13,7 +13,18 @@ import { parseBackup, parseTasks, serializeBackup } from '../src/io/backup';
 import { exportCalendarIcs, exportTasksIcs } from '../src/io/ical';
 import { EMPTY_FILTERS, filterTasks } from '../src/logic/filter';
 import { sortTasks } from '../src/logic/sort';
-import { categoryCounts, flowSummary, priorityByStatus, summarize, weeklyDoneVsOverdue } from '../src/logic/stats';
+import {
+  categoryCounts,
+  finishedByHour,
+  finishedCategories,
+  finishedPerDay,
+  finishedTasks,
+  flowSummary,
+  heatCuts,
+  priorityByStatus,
+  summarize,
+  weeklyDoneVsOverdue,
+} from '../src/logic/stats';
 import { reducer } from '../src/store/reducer';
 import { loadDb, saveDb, type Db } from '../src/store/storage';
 import { PAGE_SIZE } from '../src/ui/board/Column';
@@ -126,6 +137,10 @@ describe.each([300, 1000, 5000])('with %i tasks', (n) => {
       weeklyDoneVsOverdue(tasks, NOW);
       categoryCounts(tasks);
       priorityByStatus(tasks);
+      const finished = finishedTasks(tasks);
+      heatCuts([...finishedPerDay(finished).values()]);
+      heatCuts(finishedByHour(finished).flat());
+      finishedCategories(finished, 12);
     });
     withinBudget('Filtering, sorting and statistics', ms, budget.logic);
   }, 30_000);

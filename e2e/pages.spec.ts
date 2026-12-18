@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { SAMPLE_DB, SAMPLE_TASKS } from './fixtures';
 import { column, openApp, stored, STORAGE_KEY } from './helpers';
 
 test('insights shows charts, flow figures, and the month table', async ({ page }) => {
@@ -13,8 +14,11 @@ test('insights shows charts, flow figures, and the month table', async ({ page }
     'Tasks by category',
     'Priority and status',
     'Completed and overdue per week',
+    'Finished tasks per day',
+    'Finished tasks by time of day',
+    'Finished tasks by category',
   ])
-    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(page.getByText('Rescheduled tasks')).toBeVisible();
   const table = page.getByRole('region', { name: 'Due in October 2026' });
   await expect(table.getByRole('row')).toHaveCount(8);
@@ -24,6 +28,45 @@ test('insights shows charts, flow figures, and the month table', async ({ page }
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/insights$/);
   await expect(page.getByRole('heading', { name: 'Insights' })).toBeVisible();
+});
+
+test('insights charts move through time on their own', async ({ page }) => {
+  // An open task from long ago gives the weekly chart something to step back to.
+  const old = { ...SAMPLE_TASKS[0], id: 't-ancient', createdAt: '2026-05-20T09:00:00.000Z' };
+  await openApp(page, '#/insights', { ...SAMPLE_DB, tasks: [...SAMPLE_TASKS, old] });
+  const card = (title: string) =>
+    page.locator('.chart-card', { has: page.getByRole('heading', { name: title, exact: true }) });
+
+  const days = card('Finished tasks per day');
+  await expect(days.getByText('4 tasks finished in the past year')).toBeVisible();
+  await expect(days.locator('.heat-cell')).toHaveCount(365);
+  await days.getByRole('img', { name: 'Sun, Oct 11: 1 task finished' }).hover();
+  await expect(days.getByRole('tooltip')).toHaveText('Sun, Oct 11: 1 task finished');
+  await days.getByRole('button', { name: 'By year' }).click();
+  await expect(days.getByText('4 tasks finished in 2026')).toBeVisible();
+  await expect(days.getByRole('button', { name: 'Previous year' })).toBeDisabled();
+
+  const hours = card('Finished tasks by time of day');
+  await expect(hours.getByText('4 tasks finished in the past year')).toBeVisible();
+  const four = hours.getByRole('img', { name: 'Sun, 16:00 to 17:00: 2 tasks finished' });
+  await four.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(hours.getByRole('tooltip')).toHaveText('Sun, 15:00 to 16:00: no tasks finished');
+
+  const radar = card('Finished tasks by category');
+  await radar.getByRole('button', { name: 'By month' }).click();
+  await expect(radar.getByText('2 tasks finished in October 2026')).toBeVisible();
+  await radar.getByRole('button', { name: 'Previous month' }).click();
+  await expect(radar.getByText('2 tasks finished in September 2026')).toBeVisible();
+
+  const weekly = card('Completed and overdue per week');
+  await expect(weekly.getByText('Jul 27 to Oct 18')).toBeVisible();
+  await expect(weekly.getByRole('button', { name: 'Next 12 weeks' })).toBeDisabled();
+  await weekly.getByRole('button', { name: 'Previous 12 weeks' }).click();
+  await expect(weekly.getByText('May 4 to Jul 26')).toBeVisible();
+  await expect(weekly.getByRole('button', { name: 'Previous 12 weeks' })).toBeDisabled();
+  await weekly.getByRole('button', { name: 'Next 12 weeks' }).click();
+  await expect(weekly.getByText('Jul 27 to Oct 18')).toBeVisible();
 });
 
 test('calendar shows tasks on their day and opens them', async ({ page }) => {
