@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { DAY_MS, HOUR_MS, MINUTE_MS, MONTH_MS, YEAR_MS } from '../../logic/dates';
 import type { BoxStats } from '../../logic/stats';
 
@@ -476,4 +476,138 @@ export function GroupedColumns({ groups }: { groups: ColumnGroup[] }) {
 export function columnPath(x: number, base: number, w: number, h: number): string {
   const r = Math.min(4, w / 2, h);
   return `M${x},${base}v${-(h - r)}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}v${h - r}z`;
+}
+
+/** "+3", "−2" (with a minus sign) or "0". */
+export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : '0');
+
+export const AHEAD_FILL = 'color-mix(in srgb, var(--c-ahead) 35%, transparent)';
+export const BEHIND_FILL = 'color-mix(in srgb, var(--c-behind) 35%, transparent)';
+
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const pathOf = (pts: [number, number][]) => 'M' + pts.map(([x, y]) => `${r1(x)},${r1(y)}`).join('L');
+/** Gap left between two labels along the x axis, from a rough width of 12px text. */
+const labelRoom = (text: string) => text.length * 7 + 10;
+const NET_KEYS: Record<string, (i: number, last: number) => number> = {
+  ArrowLeft: (i) => i - 1,
+  ArrowRight: (i) => i + 1,
+  Home: () => 0,
+  End: (_, last) => last,
+};
+
+/**
+ * One value a day as a line around a zero line in the middle, the area above zero shaded as
+ * ahead and below as behind. `values` may stop before `days` (today); the rest stays blank. One
+ * tab stop: arrow keys, Home and End move the crosshair from day to day.
+ */
+export function NetLine(p: {
+  label: string;
+  values: number[];
+  /** Days the x axis spans. */
+  days: number;
+  /** Labels at the start of the day with index `i`. */
+  xLabels: { i: number; text: string }[];
+  describe: (i: number) => string;
+}) {
+  const { ref, width: W } = useWidth(640);
+  const clip = useId();
+  const [active, setActive] = useState<number | null>(null);
+  const { values, days } = p;
+  const lastIndex = values.length - 1;
+  const H = 240;
+  const pad = { l: 36, r: 8, t: 10, b: 26 };
+  const top = niceMax(Math.max(0, ...values.map(Math.abs)));
+  const step = (W - pad.l - pad.r) / days;
+  const x = (i: number) => pad.l + (i + 0.5) * step;
+  const y = (v: number) => pad.t + ((H - pad.t - pad.b) * (top - v)) / (2 * top);
+  const zero = y(0);
+  const points = values.map((v, i): [number, number] => [x(i), y(v)]);
+  const area = pathOf([[x(0), zero], ...points, [x(lastIndex), zero]]) + 'Z';
+
+  let room = -Infinity;
+  const xLabels = p.xLabels.filter((l) => {
+    const at = pad.l + l.i * step;
+    if (at < room) return false;
+    room = at + labelRoom(l.text);
+    return true;
+  });
+
+  const clamp = (i: number) => Math.max(0, Math.min(lastIndex, i));
+  const pointAt = (e: PointerEvent) => {
+    const r = (e.currentTarget as Element).getBoundingClientRect();
+    setActive(clamp(Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * days)));
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const move = NET_KEYS[e.key];
+    if (!move) return;
+    e.preventDefault();
+    setActive(clamp(move(active ?? lastIndex, lastIndex)));
+  };
+
+  const ax = active === null ? 0 : x(active);
+  const ay = active === null ? 0 : y(values[active]);
+  return (
+    <div class="chart-body" ref={ref}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} class="columns-svg net-svg" role="group" aria-label={p.label}>
+        <defs>
+          <clipPath id={`${clip}-up`}>
+            <rect x={0} y={0} width={W} height={zero} />
+          </clipPath>
+          <clipPath id={`${clip}-down`}>
+            <rect x={0} y={zero} width={W} height={H - zero} />
+          </clipPath>
+        </defs>
+        {[top, 0, -top].map((t) => (
+          <g key={t}>
+            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} class={t === 0 ? 'zero' : 'grid'} />
+            <text x={pad.l - 6} y={y(t)} class="tick" text-anchor="end" dominant-baseline="middle">
+              {signed(t)}
+            </text>
+          </g>
+        ))}
+        {xLabels.map((l) => (
+          <text key={l.i} x={pad.l + l.i * step} y={H - 8} class="tick">
+            {l.text}
+          </text>
+        ))}
+        <path class="net-area is-ahead" d={area} clip-path={`url(#${clip}-up)`} style={{ fill: AHEAD_FILL }} />
+        <path class="net-area is-behind" d={area} clip-path={`url(#${clip}-down)`} style={{ fill: BEHIND_FILL }} />
+        <path class="net-line" d={pathOf(points)} />
+        {active !== null && (
+          <g>
+            <line x1={ax} x2={ax} y1={pad.t} y2={H - pad.b} class="crosshair" />
+            <circle cx={ax} cy={ay} r={4} class="net-dot" />
+          </g>
+        )}
+        <rect
+          class="net-hit"
+          x={pad.l}
+          y={pad.t}
+          width={W - pad.l - pad.r}
+          height={H - pad.t - pad.b}
+          tabindex={0}
+          role="img"
+          aria-label={active === null ? `${p.label}. Use the arrow keys to read each day.` : p.describe(active)}
+          onPointerMove={pointAt}
+          onPointerLeave={() => setActive(null)}
+          onFocus={() => setActive(active ?? lastIndex)}
+          onBlur={() => setActive(null)}
+          onKeyDown={onKeyDown}
+        />
+      </svg>
+      {active !== null && (
+        <div
+          class="chart-tip is-wrapping"
+          role="tooltip"
+          style={{
+            left: `${ax}px`,
+            top: `${Math.min(ay, zero)}px`,
+            transform: `translate(${(-100 * ax) / W}%, calc(-100% - 8px))`,
+          }}
+        >
+          {p.describe(active)}
+        </div>
+      )}
+    </div>
+  );
 }

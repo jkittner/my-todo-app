@@ -8,8 +8,10 @@ import {
   columnPath,
   GroupedColumns,
   logTicks,
+  NetLine,
   niceStep,
   ShareBar,
+  signed,
 } from '../src/ui/insights/charts';
 import { monthLabels } from '../src/ui/insights/OverTime';
 import { ringValues } from '../src/ui/insights/Radar';
@@ -50,7 +52,7 @@ describe('Insights', () => {
     const longTerm = screen.getByRole('region', { name: 'Long-term statistics' });
     const overTime = screen.getByRole('region', { name: 'Over time' });
     expect(within(longTerm).queryByRole('button', { name: 'Today' })).toBeNull();
-    expect(within(overTime).getAllByRole('heading', { level: 3 })).toHaveLength(5);
+    expect(within(overTime).getAllByRole('heading', { level: 3 })).toHaveLength(6);
     const flow = within(longTerm).getByRole('region', { name: 'How work moves' });
     expect(within(flow).getByText('Median wait before starting').nextSibling).toHaveTextContent('3 days');
     expect(within(flow).getByText('Median time worked').nextSibling).toHaveTextContent('5 days');
@@ -74,6 +76,7 @@ describe('Insights', () => {
       'Finished tasks per day',
       'Finished tasks by time of day',
       'Finished tasks by category',
+      'Completed minus created',
     ])
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     expect(screen.getByLabelText('To do: 2 tasks (50%)')).toBeInTheDocument();
@@ -90,7 +93,7 @@ describe('Insights', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('High, To do: 1 tasks')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Completed and overdue tasks per week' })).toBeInTheDocument();
-    expect(screen.getAllByText('Show as table')).toHaveLength(9);
+    expect(screen.getAllByText('Show as table')).toHaveLength(10);
 
     const month = screen.getByRole('region', { name: 'Due in October 2026' });
     const rows = within(month).getAllByRole('row').slice(1);
@@ -364,6 +367,77 @@ describe('Insights over time', () => {
     expect(weekly.getByText('Jul 27 to Oct 18')).toBeInTheDocument();
   });
 
+  it('plots completed minus created over 7 days as a line around zero', async () => {
+    const user = userEvent.setup();
+    const list = [
+      makeTask({ created: -400 }), // Sep 10, 2025
+      makeTask({ created: -40 }), // Sep 5
+      walk(makeTask({ created: -500 }), [['done', -20]]), // finished Sep 25
+      makeTask({ created: -3 }), // Oct 12
+      walk(makeTask({ created: -3 }), [['done', -1]]),
+    ];
+    render(<Insights tasks={list} now={NOW} />);
+    const net = card('Completed minus created');
+    const svg = () => net.getByRole('group', { name: /^Completed minus created over/ }) as unknown as SVGSVGElement;
+    const xTicks = () => [...svg().querySelectorAll('.tick')].slice(3).map((t) => t.textContent);
+    expect(net.getByText('Behind by 1 in the past year: 2 completed, 3 created')).toBeInTheDocument();
+    expect(
+      net.getByRole('group', { name: 'Completed minus created over 7 days, each day of the past year' }),
+    ).toBeInTheDocument();
+    expect(net.getByText('Ahead: more completed than created')).toBeInTheDocument();
+    expect(svg().querySelectorAll('.net-area')).toHaveLength(2);
+    expect(xTicks().slice(0, 2)).toEqual(['Nov', 'Dec']);
+    // Only days with something created or completed, newest first.
+    expect(
+      net
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(['Oct 1401\u22121', 'Oct 1220\u22122', 'Sep 2501+1', 'Sep 510\u22121']);
+    act(() => net.getByRole('img', { name: /^Completed minus created over/ }).focus());
+    expect(net.getByRole('tooltip')).toHaveTextContent(
+      'Thu, Oct 15: net \u22121 over the 7 days to here (1 completed, 2 created)',
+    );
+
+    await user.click(net.getByRole('button', { name: 'By month' }));
+    expect(net.getByText('Behind by 1 in October 2026: 1 completed, 2 created')).toBeInTheDocument();
+    expect(xTicks()).toEqual(['Oct 1', 'Oct 8', 'Oct 15', 'Oct 22', 'Oct 29']);
+    await user.click(net.getByRole('button', { name: 'Previous month' }));
+    expect(net.getByText('Even in September 2026: 1 completed, 1 created')).toBeInTheDocument();
+    await user.click(net.getByRole('button', { name: 'Previous month' }));
+    expect(net.getByText('No tasks created or completed in August 2026')).toBeInTheDocument();
+
+    await user.click(net.getByRole('button', { name: 'By year' }));
+    expect(net.getByText('Behind by 1 in 2026: 2 completed, 3 created')).toBeInTheDocument();
+    expect(xTicks().slice(0, 3)).toEqual(['Jan', 'Feb', 'Mar']);
+    await user.click(net.getByRole('button', { name: 'Previous year' }));
+    expect(net.getByText('Behind by 2 in 2025: 0 completed, 2 created')).toBeInTheDocument();
+    // The oldest task was created in 2025, 500 days ago.
+    expect(net.getByRole('button', { name: 'Previous year' })).toBeDisabled();
+  });
+
+  it('says when a period is ahead or even', () => {
+    const done = (created: number, finished: number) => walk(makeTask({ created }), [['done', finished]]);
+    const { unmount } = render(<Insights tasks={[done(-500, -2)]} now={NOW} />);
+    expect(
+      card('Completed minus created').getByText('Ahead by 1 in the past year: 1 completed, 0 created'),
+    ).toBeInTheDocument();
+    act(() => {
+      unmount();
+    });
+    render(<Insights tasks={[done(-5, -2)]} now={NOW} />);
+    expect(
+      card('Completed minus created').getByText('Even in the past year: 1 completed, 1 created'),
+    ).toBeInTheDocument();
+  });
+
+  it('draws the net chart without any tasks', () => {
+    render(<Insights tasks={[]} now={NOW} />);
+    const net = card('Completed minus created');
+    expect(net.getByText('No tasks created or completed in the past year')).toBeInTheDocument();
+    expect(net.queryByRole('button', { name: 'Previous year' })).toBeNull();
+  });
+
   it('names months over the week that holds the 1st', () => {
     const text = (from: Date, to: Date) => monthLabels(from, to).map((l) => `${l.col} ${l.text}`);
     expect(text(new Date(2026, 0, 1), new Date(2026, 3, 1))).toEqual(['0 Jan', '4 Feb', '8 Mar']);
@@ -522,6 +596,78 @@ describe('chart parts', () => {
 
   it('picks round steps', () => {
     expect([0.03, 1, 1.5, 3, 7, 12].map(niceStep)).toEqual([0.05, 1, 2, 5, 10, 20]);
+  });
+
+  it('signs net counts with a real minus sign', () => {
+    expect([signed(3), signed(0), signed(-2)]).toEqual(['+3', '0', '\u22122']);
+  });
+
+  describe('net line', () => {
+    const draw = (values: number[], days = values.length, xLabels: { i: number; text: string }[] = []) =>
+      render(<NetLine label="Net" values={values} days={days} xLabels={xLabels} describe={(i) => `Day ${i + 1}`} />);
+
+    it('puts the zero line in the middle and shades above and below it', () => {
+      // 596px for 4 days: 149px each, points at their middles. The last day is still to come.
+      const { container } = draw([2, -3, 0], 4);
+      expect([...container.querySelectorAll('.tick')].map((t) => t.textContent)).toEqual(['+4', '0', '\u22124']);
+      // 204px tall from 10 to 214: zero at 112, 25.5px a task.
+      expect(container.querySelector('.zero')).toHaveAttribute('y1', '112');
+      expect(container.querySelector('.net-line')).toHaveAttribute('d', 'M110.5,61L259.5,188.5L408.5,112');
+      const [ahead, behind] = [...container.querySelectorAll('.net-area')];
+      expect(ahead).toHaveAttribute('d', 'M110.5,112L110.5,61L259.5,188.5L408.5,112L408.5,112Z');
+      expect(behind).toHaveAttribute('d', ahead.getAttribute('d'));
+      // Each copy shows only its own side of zero.
+      const clipOf = (el: Element) =>
+        container.querySelector(`[id="${(el.getAttribute('clip-path') as string).slice(5, -1)}"] rect`);
+      expect(clipOf(ahead)).toHaveAttribute('height', '112');
+      expect(clipOf(behind)).toHaveAttribute('y', '112');
+    });
+
+    it('leaves out x labels that would run into the one before', () => {
+      const { container } = draw(new Array(100).fill(1), 100, [
+        { i: 0, text: 'Jan' },
+        { i: 2, text: 'Feb' },
+        { i: 10, text: 'Mar' },
+      ]);
+      expect([...container.querySelectorAll('.tick')].slice(3).map((t) => t.textContent)).toEqual(['Jan', 'Mar']);
+    });
+
+    it('reads one day at a time by pointer or keyboard', () => {
+      const { container } = draw([1, -1, 0, 2], 8);
+      const hit = screen.getByRole('img', { name: 'Net. Use the arrow keys to read each day.' });
+      vi.spyOn(hit, 'getBoundingClientRect').mockReturnValue({ left: 36, width: 800 } as DOMRect);
+      fireEvent.pointerMove(hit, { clientX: 36 + 150 });
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Day 2');
+      // 596px for 8 days: day 2's middle at 36 + 1.5 × 74.5.
+      expect(container.querySelector('.crosshair')).toHaveAttribute('x1', '147.75');
+      expect(container.querySelector('.net-dot')).toBeInTheDocument();
+      // Past the last day so far, it stays on that day.
+      fireEvent.pointerMove(hit, { clientX: 36 + 700 });
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Day 4');
+      fireEvent.pointerMove(hit, { clientX: 36 + 10 });
+      // Focus after the pointer keeps the day it points at.
+      fireEvent.focus(hit);
+      expect(hit).toHaveAccessibleName('Day 1');
+      fireEvent.keyDown(hit, { key: 'ArrowLeft' });
+      expect(hit).toHaveAccessibleName('Day 1');
+      fireEvent.keyDown(hit, { key: 'ArrowRight' });
+      expect(hit).toHaveAccessibleName('Day 2');
+      fireEvent.keyDown(hit, { key: 'End' });
+      expect(hit).toHaveAccessibleName('Day 4');
+      fireEvent.keyDown(hit, { key: 'Home' });
+      expect(hit).toHaveAccessibleName('Day 1');
+      fireEvent.keyDown(hit, { key: 'a' });
+      expect(hit).toHaveAccessibleName('Day 1');
+      // With the pointer gone, keys start again from the last day.
+      fireEvent.pointerLeave(hit);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.keyDown(hit, { key: 'ArrowLeft' });
+      expect(hit).toHaveAccessibleName('Day 3');
+      fireEvent.blur(hit);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.focus(hit);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Day 4');
+    });
   });
 
   it('says when there is nothing to draw box plots from', () => {

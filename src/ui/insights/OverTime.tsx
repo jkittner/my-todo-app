@@ -5,6 +5,7 @@ import { isOverdue } from '../../logic/filter';
 import { periodLabel, periodRange, type Period } from '../../logic/periods';
 import {
   categoryCounts,
+  rollingFlow,
   finishedByHour,
   finishedCategories,
   finishedIn,
@@ -13,9 +14,21 @@ import {
   heatCuts,
   weeklyDoneVsOverdue,
   type Finished,
+  type NetDay,
 } from '../../logic/stats';
 import { routeHref } from '../common/hooks';
-import { BarList, ChartCard, GroupedColumns, Legend, SimpleTable, type Datum } from './charts';
+import {
+  AHEAD_FILL,
+  BarList,
+  BEHIND_FILL,
+  ChartCard,
+  GroupedColumns,
+  Legend,
+  NetLine,
+  signed,
+  SimpleTable,
+  type Datum,
+} from './charts';
 import { HeatGrid, WEEKDAYS, type HeatCell } from './HeatGrid';
 import { PeriodControls, StepButtons } from './PeriodControls';
 import { Radar } from './Radar';
@@ -240,6 +253,91 @@ function WeeklyChart({ tasks, now }: { tasks: Task[]; now: Date }) {
   );
 }
 
+const NET_LEGEND: Datum[] = [
+  { key: 'ahead', label: 'Ahead: more completed than created', value: 0, color: AHEAD_FILL },
+  { key: 'behind', label: 'Behind: more created than completed', value: 0, color: BEHIND_FILL },
+];
+const NET_WINDOW = 7;
+
+function NetChart({ tasks, now }: { tasks: Task[]; now: Date }) {
+  const title = 'Completed minus created';
+  const [period, setPeriod] = useState<Period>({ kind: 'past' });
+  const range = periodRange(period, now);
+  const where = periodLabel(period);
+  const days = rollingFlow(tasks, range, now, NET_WINDOW);
+  const net = (d: NetDay) => d.windowCompleted - d.windowCreated;
+  const created = days.reduce((n, d) => n + d.created, 0);
+  const completed = days.reduce((n, d) => n + d.completed, 0);
+  const total = completed - created;
+  const first = tasks.reduce<string | null>((min, t) => (min === null || t.createdAt < min ? t.createdAt : min), null);
+
+  let span = 0;
+  const xLabels: { i: number; text: string }[] = [];
+  for (let d = range.from; d < range.to; d = addDays(range.from, ++span)) {
+    if (period.kind === 'month' ? (d.getDate() - 1) % 7 === 0 : d.getDate() === 1)
+      xLabels.push({
+        i: span,
+        text: period.kind === 'month' ? `${monthFmt.format(d)} ${d.getDate()}` : monthFmt.format(d),
+      });
+  }
+
+  const summary =
+    created + completed === 0
+      ? `No tasks created or completed in ${where}`
+      : (total > 0 ? `Ahead by ${total}` : total < 0 ? `Behind by ${-total}` : 'Even') +
+        ` in ${where}: ${completed} completed, ${created} created`;
+  const dayName = (d: NetDay) => `${weekdayFmt.format(parseDateKey(d.day))}, ${formatDateKey(d.day, now)}`;
+  const describe = (i: number) => {
+    const d = days[i];
+    return (
+      `${dayName(d)}: net ${signed(net(d))} over the ${NET_WINDOW} days to here ` +
+      `(${d.windowCompleted} completed, ${d.windowCreated} created)`
+    );
+  };
+  return (
+    <ChartCard
+      title={title}
+      wide
+      note={`Each day shows tasks completed minus tasks created over the ${NET_WINDOW} days up to and including it. Deleted tasks are not counted, and a task moved out of Done no longer counts as completed.`}
+      controls={
+        <>
+          <PeriodControls
+            label={`Period for ${title}`}
+            kinds={['past', 'year', 'month']}
+            period={period}
+            onChange={setPeriod}
+            first={first === null ? null : new Date(first)}
+            now={now}
+          />
+          <p class="chart-summary" aria-live="polite">
+            {summary}
+          </p>
+        </>
+      }
+      table={
+        <div class="table-scroll table-tall">
+          <SimpleTable
+            head={['Day', 'Created', 'Completed', `Net over ${NET_WINDOW} days`]}
+            rows={days
+              .filter((d) => d.created || d.completed)
+              .reverse()
+              .map((d) => [formatDateKey(d.day, now), d.created, d.completed, signed(net(d))])}
+          />
+        </div>
+      }
+    >
+      <Legend items={NET_LEGEND} />
+      <NetLine
+        label={`${title} over ${NET_WINDOW} days, each day of ${where}`}
+        values={days.map(net)}
+        days={span}
+        xLabels={xLabels}
+        describe={describe}
+      />
+    </ChartCard>
+  );
+}
+
 function DueTable({ tasks, now }: { tasks: Task[]; now: Date }) {
   const [monthStart, setMonthStart] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   // Switching to a month with fewer rows would shorten the page; scrolled to the bottom, the
@@ -322,6 +420,7 @@ export function OverTime({ tasks, now }: { tasks: Task[]; now: Date }) {
         <HourHeatMap finished={finished} now={now} />
         <CategoryRadar finished={finished} now={now} />
         <WeeklyChart tasks={tasks} now={now} />
+        <NetChart tasks={tasks} now={now} />
       </div>
       <DueTable tasks={tasks} now={now} />
     </section>

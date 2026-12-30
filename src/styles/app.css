@@ -26,6 +26,8 @@
   --c-done: #2c3b4c;
   --c-overdue: #b42318;
   --c-bar: #5f7388;
+  --c-ahead: #1a6fa0;
+  --c-behind: #b42318;
   --heat-0: var(--well);
   --heat-1: #9daab8;
   --heat-2: #74879b;
@@ -67,6 +69,8 @@
     --c-done: #bccada;
     --c-overdue: #d2433c;
     --c-bar: #8296ab;
+    --c-ahead: #4a9ad8;
+    --c-behind: #d2433c;
     --heat-1: #506072;
     --heat-2: #73879b;
     --heat-3: #98aabd;
@@ -1501,6 +1505,12 @@ fieldset.field legend {
   z-index: 5;
 }
 
+.chart-tip.is-wrapping {
+  width: max-content;
+  max-width: min(340px, 100%);
+  white-space: normal;
+}
+
 .share-bar {
   display: flex;
   gap: 2px;
@@ -1740,6 +1750,40 @@ fieldset.field legend {
 }
 
 .columns-svg .col:focus-visible {
+  outline: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+/* Completed minus created: a line around a zero line in the middle, shaded above and below. */
+.net-svg .zero {
+  stroke: var(--rule-strong);
+  stroke-width: 1.5;
+}
+
+.net-line {
+  fill: none;
+  stroke: var(--c-done);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.net-svg .crosshair {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.net-dot {
+  fill: var(--c-done);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.net-hit {
+  fill: transparent;
+}
+
+.net-hit:focus-visible {
   outline: none;
   stroke: var(--ink);
   stroke-width: 2;

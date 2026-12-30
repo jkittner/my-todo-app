@@ -19,6 +19,7 @@ import {
   priorityByStatus,
   priorityCounts,
   quantile,
+  rollingFlow,
   skippedProgress,
   statusCounts,
   summarize,
@@ -349,5 +350,32 @@ describe('finished tasks over time', () => {
     const all = ['Errands', 'Work', 'Zoo', 'No category'];
     expect(finishedCategories(list, 12)).toEqual({ all, shown: all });
     expect(finishedCategories(list, 3)).toEqual({ all, shown: ['Work', 'Zoo', 'No category'] });
+  });
+});
+
+describe('created against completed', () => {
+  const tasks = () => [
+    makeTask({ created: -3 }), // Monday, still open
+    walk(makeTask({ created: -2 }), [['done', -1]]),
+    walk(makeTask({ created: -400 }), [['done', -2]]), // created long before
+    walk(makeTask({ created: -2 }), [
+      ['done', -1],
+      ['todo', 0],
+    ]), // reopened
+    walk(makeTask({ created: -400 }), [['done', -300]]), // all long before
+  ];
+
+  it('sums each day with the days before it, up to today', () => {
+    // A window of 2: Oct 13 and 14, then Oct 14 and 15.
+    expect(rollingFlow(tasks(), { from: new Date(2026, 9, 14), to: new Date(2026, 9, 17) }, NOW, 2)).toEqual([
+      { day: '2026-10-14', created: 0, completed: 1, windowCreated: 2, windowCompleted: 2 },
+      { day: '2026-10-15', created: 0, completed: 0, windowCreated: 0, windowCompleted: 1 },
+    ]);
+  });
+
+  it('looks back a week by default, from before the range if it must', () => {
+    expect(rollingFlow(tasks(), { from: new Date(2026, 9, 13), to: new Date(2026, 9, 14) }, NOW)).toEqual([
+      { day: '2026-10-13', created: 2, completed: 1, windowCreated: 3, windowCompleted: 1 },
+    ]);
   });
 });

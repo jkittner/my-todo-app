@@ -342,3 +342,51 @@ export function finishedCategories(finished: Finished[], max: number): { all: st
   const all = largest.sort((a, b) => Number(a === NO_CATEGORY) - Number(b === NO_CATEGORY) || a.localeCompare(b));
   return { all, shown: all.filter((c) => kept.has(c)) };
 }
+
+// ---- Created against completed ------------------------------------------
+
+/** One day: tasks created and completed on it, and over the window of days that ends with it. */
+export interface NetDay {
+  day: string;
+  created: number;
+  completed: number;
+  windowCreated: number;
+  windowCompleted: number;
+}
+
+/**
+ * Every local day of a range up to today, each with the tasks created and completed over the
+ * `window` days up to and including it; the window reaches back before the range where it must.
+ * Completed means moved to Done and still there, as everywhere else in Insights; deleted tasks
+ * are gone.
+ */
+export function rollingFlow(tasks: Task[], { from, to }: Range, now: Date, window = 7): NetDay[] {
+  const created = new Map<string, number>();
+  const completed = new Map<string, number>();
+  const count = (days: Map<string, number>, iso: string) => {
+    const key = toDateKey(new Date(iso));
+    days.set(key, (days.get(key) ?? 0) + 1);
+  };
+  for (const t of tasks) {
+    count(created, t.createdAt);
+    if (t.completedAt) count(completed, t.completedAt);
+  }
+  const start = addDays(from, 1 - window);
+  const daily: { day: string; created: number; completed: number }[] = [];
+  const days: NetDay[] = [];
+  let windowCreated = 0;
+  let windowCompleted = 0;
+  for (let i = 0, d = start; d < to && d <= now; d = addDays(start, ++i)) {
+    const day = toDateKey(d);
+    const today = { day, created: created.get(day) ?? 0, completed: completed.get(day) ?? 0 };
+    daily.push(today);
+    windowCreated += today.created;
+    windowCompleted += today.completed;
+    if (i >= window) {
+      windowCreated -= daily[i - window].created;
+      windowCompleted -= daily[i - window].completed;
+    }
+    if (d >= from) days.push({ ...today, windowCreated, windowCompleted });
+  }
+  return days;
+}
